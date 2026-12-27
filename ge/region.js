@@ -12,7 +12,7 @@ export function createController(Base, region) {
         ATLAS_SNAPSHOTS: region.snapshots,
         ATLAS_FULL_SNAPSHOTS_LOADED: true,
         ATLAS_LORE_DETAIL_LOADED: true,
-        ATLAS_BOUNDS: region.bounds,
+        ATLAS_PROJECTOR: new window.MercatorProjector(1000, 700, region.bounds),
         ATLAS_INITIAL_YEAR: region.initialYear,
         HYDRO_DATA: region.hydro,
       });

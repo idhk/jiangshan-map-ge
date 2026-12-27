@@ -378,7 +378,7 @@
         dict: {},
       });
 
-      this.projector = new MercatorProjector(1000, 700, data.ATLAS_BOUNDS || {
+      this.projector = data.ATLAS_PROJECTOR || new MercatorProjector(1000, 700, {
         west: 66,
         east: 142,
         south: 14,
