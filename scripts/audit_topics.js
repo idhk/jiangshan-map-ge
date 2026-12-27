@@ -24,7 +24,14 @@ const {
   computeTopicAssetHashes,
   isStandalonePersonMonograph,
 } = require('./topics/config');
-const { loadAtlasRuntime, loadSourcesBundle, loadTopicsData } = require('./topics/runtime');
+const {
+  dedupeConsecutive,
+  escHtml,
+  loadAtlasRuntime,
+  loadSourcesBundle,
+  loadTopicsData,
+} = require('./topics/runtime');
+const { resolvePersonEventSourceKey } = require('./topics/pages/person');
 const { generateAllOutputs } = require('./build_seo_topics');
 
 function auditAllTopics(outputs = generateAllOutputs()) {
@@ -145,7 +152,7 @@ function auditAllTopics(outputs = generateAllOutputs()) {
     featuredTopics.length +
     standalonePersons.length +
     (placesCatalog || []).length +
-    3;
+    5;
   if (htmlFiles.length !== expectedPageTotal) {
     fail('topics/', `Unexpected HTML file count: ${htmlFiles.length} (expected ${expectedPageTotal})`);
   }
@@ -175,7 +182,14 @@ function auditAllTopics(outputs = generateAllOutputs()) {
     if (!html.includes(expectedHantAttr)) fail(f, `Missing or stale data-v-hant hash (${expectedHantAttr})`);
     if (!html.includes(`rel="canonical" href="${BASE_URL}/topics/${f}"`)) fail(f, 'Missing or mismatched canonical link');
     if (!html.includes('application/ld+json')) fail(f, 'Missing JSON-LD structured data');
-    if (f !== 'index.html' && f !== 'persons.html' && f !== 'places.html' && !html.includes('../?embed=1&')) {
+    if (
+      f !== 'index.html' &&
+      f !== 'persons.html' &&
+      f !== 'places.html' &&
+      f !== 'about.html' &&
+      f !== 'about-en.html' &&
+      !html.includes('../?embed=1&')
+    ) {
       fail(f, 'Missing ?embed=1 preview iframe');
     }
 
@@ -226,6 +240,10 @@ function auditAllTopics(outputs = generateAllOutputs()) {
       html.includes('href="../llms.txt"')
     ) {
       fail(f, 'Contains pruned UI clutter (.kicker/.stop-badge or crawler footer links)');
+    }
+
+    if (!html.includes('id="act-topic-locale"') || !html.includes('id="topic-locale-popover"')) {
+      fail(f, 'Missing unified locale dropdown (#act-topic-locale / #topic-locale-popover)');
     }
 
     const tocMatch = html.match(/<aside class="topic-toc"[\s\S]*?<\/aside>/);
@@ -448,6 +466,18 @@ function auditAllTopics(outputs = generateAllOutputs()) {
           fail(f, `Missing standalone person link person-${p.key}.html in persons.html`);
         }
       }
+      if (!html.includes('<aside class="topic-toc"')) {
+        fail(f, 'Missing unified .topic-toc sidebar in persons.html');
+      }
+      const rows = parseTableRows((html.match(/<table id="tbl-persons-curated"[\s\S]*?<\/table>/) || [''])[0]);
+      for (const p of standalonePersons.filter((profile) => profile.isRelic)) {
+        const row = rows.find(([label]) => label && label.includes(`href="person-${p.key}.html"`));
+        const sites = dedupeConsecutive(ctrl._collectPersonEvents(p).map((ev) => ev.siteZh).filter(Boolean));
+        const routeZh = `${sites.slice(0, 5).join(' → ')}${sites.length > 5 ? ' …' : ''}`;
+        if (!row || row[1] !== escHtml(routeZh)) {
+          fail(f, `Directory route for relic "${p.key}" must match its own route stops`);
+        }
+      }
       for (const p of nonStoryPersons) {
         const hasLink =
           html.includes(`person-${p.key}.html`) ||
@@ -460,10 +490,57 @@ function auditAllTopics(outputs = generateAllOutputs()) {
       }
     }
 
+    if (f.startsWith('journey-') && f.endsWith('.html')) {
+      const jk = f.slice('journey-'.length, -'.html'.length);
+      const prof = personByKey.get(jk);
+      if (!prof || !prof.descZh) {
+        fail(f, `Missing PERSON_DETAILS.descZh for curated journey "${jk}"`);
+      } else if (!html.includes('class="person-bio-card"') || !html.includes('人物小传') || !html.includes(prof.descZh)) {
+        fail(f, `Journey page must render reusable .person-bio-card with ${jk} biography`);
+      }
+      const stops = journeyByKey.get(jk)?.stops || [];
+      const stopsSection = (html.match(/<section id="sec-stops"[\s\S]*?<\/section>/) || [''])[0];
+      if (stopsSection.includes('class="source-cite"')) {
+        fail(f, 'Journey stop cards must not repeat .source-cite lines (consolidated in #sec-sources)');
+      }
+      const expectedWorks = new Set();
+      const yearSeen = new Map();
+      for (const s of stops) {
+        const cnt = (yearSeen.get(s.year) || 0) + 1;
+        yearSeen.set(s.year, cnt);
+        const suf = cnt > 1 ? `${s.year}-${cnt}` : `${s.year}`;
+        const list = sourcesBundle.refs.get(`journey:${jk}:${suf}`) || [];
+        for (const r of list) {
+          const w = sourcesBundle.works && sourcesBundle.works[r.w];
+          expectedWorks.add(w ? w.zh : r.w);
+        }
+      }
+      const sourcesSection = (html.match(/<section id="sec-sources"[\s\S]*?<\/section>/) || [''])[0];
+      if (expectedWorks.size > 0) {
+        if (!sourcesSection || !sourcesSection.includes('<details class="carto-details">')) {
+          fail(f, 'Journey page with stop citations must render collapsible #sec-sources (.carto-details)');
+        } else {
+          for (const wTitle of expectedWorks) {
+            if (!sourcesSection.includes(escHtml(wTitle))) {
+              fail(f, `Consolidated #sec-sources missing cited work "${wTitle}"`);
+            }
+          }
+        }
+      }
+    }
+
     if (standalonePersonBySlug.has(f)) {
       const prof = standalonePersonBySlug.get(f);
       if (!html.includes(`../?embed=1&amp;person=${prof.key}`) && !html.includes(`../?embed=1&person=${prof.key}`)) {
         fail(f, `Missing embedded map iframe for ?person=${prof.key}`);
+      }
+      if (prof.descZh) {
+        const expectedBadge = prof.isRelic ? '国器本纪' : '人物小传';
+        if (!html.includes('class="person-bio-card"') || !html.includes(expectedBadge) || !html.includes(prof.descZh)) {
+          fail(f, `Person monograph with descZh must render .person-bio-card (${expectedBadge})`);
+        }
+      } else if (html.includes('class="person-bio-card"')) {
+        fail(f, 'Person monograph without descZh must not render empty .person-bio-card');
       }
       const stopCardsCount = (html.match(/<div class="stop-card">/g) || []).length;
       const expectedEvCount = getPersonEventCount(prof.key);
@@ -473,9 +550,40 @@ function auditAllTopics(outputs = generateAllOutputs()) {
       if (!/<h1>[\s\S]*?<\/h1>/.test(html)) {
         fail(f, 'Missing <h1> heading on person monograph');
       }
+      const eventsSection = (html.match(/<section id="sec-events"[\s\S]*?<\/section>/) || [''])[0];
+      if (eventsSection.includes('class="source-cite"')) {
+        fail(f, 'Person event cards must not repeat .source-cite lines (consolidated in #sec-sources)');
+      }
+      const expectedWorks = new Set();
+      const yearSeen = new Map();
+      for (const ev of ctrl._collectPersonEvents(prof)) {
+        const rk = resolvePersonEventSourceKey(prof, ev, yearSeen, loreData);
+        const list = (rk && sourcesBundle.refs.get(rk)) || [];
+        for (const r of list) {
+          const w = sourcesBundle.works && sourcesBundle.works[r.w];
+          expectedWorks.add(w ? w.zh : r.w);
+        }
+      }
+      const sourcesSection = (html.match(/<section id="sec-sources"[\s\S]*?<\/section>/) || [''])[0];
+      if (expectedWorks.size > 0) {
+        if (!sourcesSection || !sourcesSection.includes('<details class="carto-details">')) {
+          fail(f, 'Person page with event citations must render collapsible #sec-sources (.carto-details)');
+        } else {
+          for (const wTitle of expectedWorks) {
+            if (!sourcesSection.includes(escHtml(wTitle))) {
+              fail(f, `Consolidated #sec-sources missing cited work "${wTitle}"`);
+            }
+          }
+        }
+      } else if (sourcesSection) {
+        fail(f, 'Person page without event citations must not render empty #sec-sources');
+      }
     }
 
     if (f === 'places.html') {
+      if (!html.includes('<aside class="topic-toc"')) {
+        fail(f, 'Missing unified .topic-toc sidebar in places.html');
+      }
       for (const pl of placesCatalog || []) {
         if (!html.includes(`place-${pl.slug}.html`)) {
           fail(f, `Missing core place link place-${pl.slug}.html in places.html`);

@@ -3,7 +3,7 @@
  * Real-Browser Responsive UI Geometry & Non-Overlap Audit for Jiangshan Atlas (江山时序)
  * Zero external npm dependencies — uses headless Chrome/Chromium (--dump-dom) across
  * Desktop (1280×800), Tablet (768×1024), and Mobile (375×812) viewports to verify:
- *   1. Timeline edge handles (#timeline-start / #timeline-end) & crop masks align with #scrubber-track
+ *   1. The visible timeline track stays inset >=14px from mobile screen edges
  *   2. Year/Era bubble (#scrubber-Bubble) stays visible, within viewport, and aligned at zoomed edges
  *   3. Mobile 2-row timeline header has zero overlap between playback controls, era bubble, and stepper
  *   4. Floating HUD controls (#nav-bar, #map-search-box, #map-key, #canvas-br-dock, #scrubber-dock)
@@ -78,7 +78,7 @@ window.addEventListener('load', () => {
     window.dispatchEvent(new Event('resize'));
   }
   setTimeout(() => {
-    const ctrl = window.atlas;
+    const ctrl = window.atlasApp;
     const rectOf = (sel) => {
       const el = document.querySelector(sel);
       if (!el) return null;
@@ -108,9 +108,8 @@ window.addEventListener('load', () => {
       scrubberDock: rectOf('#scrubber-dock'),
       playbackGroup: rectOf('.playback-controls-group'),
       yearStepper: rectOf('.year-stepper'),
+      viewport: rectOf('#scrubber-viewport'),
       track: rectOf('#scrubber-track'),
-      edgeStart: rectOf('#timeline-start'),
-      edgeEnd: rectOf('#timeline-end'),
       bubble: rectOf('#scrubber-Bubble'),
       handle: rectOf('#scrubber-handle'),
     });
@@ -199,20 +198,14 @@ function runViewportProbe(chromeBin, tmpHtmlPath, width, height) {
 }
 
 function verifyViewportStates(label, width, height, states) {
+  for (const [scenario, year] of Object.entries({ zoomedRightEdge: 1756, zoomedLeftEdge: 80, longEra692: 692 })) {
+    assert.strictEqual(states[scenario]?.year, year, `${label}: missing timeline scenario ${scenario} for year ${year}`);
+  }
   for (const [stateName, st] of Object.entries(states)) {
     const ctx = `${label} (${width}×${height}) [${stateName}]`;
     assert(st.track && st.track.width > 100 && st.track.height >= 26, `${ctx}: #scrubber-track invalid rect ${JSON.stringify(st.track)}`);
-    assert(st.edgeStart && st.edgeEnd, `${ctx}: missing timeline edge handles`);
 
-    // 1. Edge handles must wrap #scrubber-track vertically with 2px top/bottom lip
-    for (const [edgeName, edge] of [['#timeline-start', st.edgeStart], ['#timeline-end', st.edgeEnd]]) {
-      assert(
-        Math.abs(edge.top - (st.track.top - 2)) <= 1.5 && Math.abs(edge.bottom - (st.track.bottom + 2)) <= 1.5,
-        `${ctx}: ${edgeName} (${edge.top}..${edge.bottom}) is misaligned with #scrubber-track (${st.track.top}..${st.track.bottom})`
-      );
-    }
-
-    // 2. #scrubber-Bubble must always be visible and within horizontal viewport bounds
+    // 1. #scrubber-Bubble must always be visible and within horizontal viewport bounds
     assert(
       st.bubble && st.bubble.visibility === 'visible' && st.bubble.width >= 48 && st.bubble.height >= 14,
       `${ctx}: #scrubber-Bubble must remain visible, got ${JSON.stringify(st.bubble)}`
@@ -233,21 +226,21 @@ function verifyViewportStates(label, width, height, states) {
         `${ctx}: mobile #scrubber-Bubble (${JSON.stringify(st.bubble)}) overlaps .year-stepper (${JSON.stringify(st.yearStepper)})`
       );
       assert(
-        st.edgeStart.left >= 14 && st.edgeEnd.right <= width - 14,
-        `${ctx}: mobile timeline edge handles (${st.edgeStart.left}..${st.edgeEnd.right}) sit too close to screen edge (< 14px)`
+        st.viewport.left >= 14 && st.viewport.right <= width - 14,
+        `${ctx}: mobile visible track (${st.viewport.left}..${st.viewport.right}) sits too close to screen edge (< 14px)`
       );
     } else {
-      // On desktop/tablet (> 640px), when playhead is at right edge (zoomedRightEdge), bubble must reach right edge of track
+      // The viewport clips the zoomed track, so its bounds describe the visible edges.
       if (stateName === 'zoomedRightEdge') {
         assert(
-          Math.abs(st.bubble.right - st.track.right) <= 4,
-          `${ctx}: desktop #scrubber-Bubble right (${st.bubble.right}) must align with #scrubber-track right (${st.track.right}) at right-edge year`
+          Math.abs(st.bubble.right - st.viewport.right) <= 4,
+          `${ctx}: desktop #scrubber-Bubble right (${st.bubble.right}) must align with the visible track right (${st.viewport.right}) at right-edge year`
         );
       }
       if (stateName === 'zoomedLeftEdge') {
         assert(
-          Math.abs(st.bubble.left - st.track.left) <= 4,
-          `${ctx}: desktop #scrubber-Bubble left (${st.bubble.left}) must align with #scrubber-track left (${st.track.left}) at left-edge year`
+          Math.abs(st.bubble.left - st.viewport.left) <= 4,
+          `${ctx}: desktop #scrubber-Bubble left (${st.bubble.left}) must align with the visible track left (${st.viewport.left}) at left-edge year`
         );
       }
     }

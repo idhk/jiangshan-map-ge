@@ -13,13 +13,37 @@
 
   const ENDPOINT = 'https://stats.deanchen.me/e';
   const HOSTS = ['deanchen.me', 'www.deanchen.me'];
-  const FLUSH_INTERVAL_MS = 60000;
+  const FLUSH_INTERVAL_MS = 600000;
   const MAX_EVENTS_PER_BEACON = 60;
   const NAME_RE = /^[a-z0-9_.:-]{1,48}$/i;
   const CLICK_SELECTOR =
     'button, a[id], input[id], [role="button"], [data-track], #milestone-list li, #genealogy-timeline li';
+  const APP_ROOT_SELECTOR = '#atlas-shell, #quiz-poster-modal, #feedback-modal';
+  // Browser-extension classes injected onto page nodes that must never be reported as controls.
+  const IGNORED_CLASSES = new Set([
+    'sweezy-custom-cursor-hover',
+    'ucunnic',
+    'eye-protector-processed',
+    'custom-cursor-on-hover',
+  ]);
   // These buttons reopen the chronicle the reader just came from; that is not a new open.
   const RETURN_BUTTONS = ['act-return-person', 'act-return-story'];
+  // Close/clear noise and buttons already captured by a corresponding `feat` hook.
+  const IGNORED_BTNS = new Set([
+    'c.ep-close',
+    'act-close-genealogy',
+    'act-close-challenge',
+    'act-clear-search',
+    'act-poster-close',
+    'act-feedback-close',
+    'act-mobile-year-close',
+    'act-era-mobile-year-close',
+    'c.sg-close',
+    'c.band-cell',
+    'act-annotate',
+    'act-annot-close',
+    'c.tt-trace-btn',
+  ]);
 
   function slug(s) {
     return String(s || '')
@@ -62,6 +86,11 @@
     return !app.embed && v && v.end - v.start < 0.999 ? 'zoomed' : '';
   }
 
+  function dynastyState(app) {
+    const d = app.dynasties && app.dynasties[app.dynastyIdx];
+    return d && d.key ? d.key : '';
+  }
+
   // Each hook wraps one controller method. The app re-invokes most of them on its own
   // (after a lazy bundle loads, on every year change while a card is open, on re-render),
   // so a call is not a use. `state` returns '' while the view is closed and a stable key
@@ -74,22 +103,45 @@
     { method: 'openPolity', state: polityState, name: polityName },
     { method: '_setScrubberView', state: timelineState, name: () => 'timeline_zoom' },
     {
+      method: '_revealScrubberYear',
+      state: dynastyState,
+      name: (app) => slug('dyn:' + dynastyState(app)),
+      skip: (app) => Boolean(app.playing || app.isScrubbing || app._scrubberPointerDown || app.challenge),
+      seedInitial: true,
+      oncePerSession: true,
+    },
+    {
       method: '_finishChallenge',
       state: (app) => (app.challenge && app.challenge.finished ? 'done' : ''),
       name: () => 'quiz_finish',
     },
-    { method: 'startChallenge', name: () => 'quiz_start' },
+    {
+      method: 'startChallenge',
+      skip: (app, args) => Boolean(args && args[0] && args[0].variant === 'era'),
+      name: () => 'quiz_start',
+    },
+    {
+      method: '_finishEraChallenge',
+      state: (app) => (app.challenge && app.challenge.finished ? 'done' : ''),
+      name: () => 'quiz_era_finish',
+    },
+    { method: 'startEraChallenge', name: () => 'quiz_era_start' },
     {
       method: '_selectSearchResult',
       name: (app, args) => 'search:' + slug((args[0] && args[0].kind) || 'other'),
     },
+    { method: 'openAnnotateBar', name: () => 'annot:open' },
+    { method: '_createPinItem', name: () => 'annot:flag' },
   ];
 
   function controlName(el) {
     if (el.dataset && el.dataset.track) return slug(el.dataset.track);
     if (el.id) return slug(el.id);
-    // State classes come and go; the first stable class names the control.
-    const cls = Array.prototype.find.call(el.classList || [], (c) => !/^(is|has)-/.test(c));
+    // State classes and injected extension classes come and go; the first stable site class names the control.
+    const cls = Array.prototype.find.call(
+      el.classList || [],
+      (c) => !/^(is|has)-/.test(c) && !IGNORED_CLASSES.has(String(c).toLowerCase())
+    );
     if (cls) return slug('c.' + cls);
     const host = el.parentElement && el.parentElement.closest('[id]');
     return host ? slug(el.tagName + '.' + host.id) : '';
@@ -142,15 +194,16 @@
       'click',
       (e) => {
         const el = e.target && e.target.closest ? e.target.closest(CLICK_SELECTOR) : null;
-        if (!el) return;
+        if (!el || typeof el.closest !== 'function' || !el.closest(APP_ROOT_SELECTOR)) return;
         const name = controlName(el);
-        bump('btn', name);
         if (RETURN_BUTTONS.indexOf(name) >= 0) {
           returning = true;
           setTimeout(() => {
             returning = false;
           }, 0);
         }
+        if (IGNORED_BTNS.has(name)) return;
+        bump('btn', name);
       },
       true
     );
@@ -165,12 +218,17 @@
         } catch (_) {}
         const result = orig.apply(this, args);
         try {
+          if (hook.skip && hook.skip(app, args)) return result;
           if (!hook.state) {
             bump('feat', hook.name(app, args));
           } else {
             const after = hook.state(app);
             if (after && after !== hook.last) {
               hook.last = after;
+              if (hook.oncePerSession) {
+                if (hook.seen.has(after)) return result;
+                hook.seen.add(after);
+              }
               if (!(hook.skipOnReturn && returning)) bump('feat', hook.name(app, args));
             }
           }
@@ -187,6 +245,12 @@
       for (const hook of FEATURE_HOOKS) {
         try {
           const { method } = hook;
+          if (hook.oncePerSession) hook.seen = new Set();
+          if (hook.seedInitial && hook.state) {
+            try {
+              hook.last = hook.state(app) || '';
+            } catch (_) {}
+          }
           const wrapped = new WeakMap();
           let own = Object.prototype.hasOwnProperty.call(app, method) ? app[method] : undefined;
           // An accessor rather than a one-time wrap: the quiz methods are added to the

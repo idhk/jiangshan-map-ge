@@ -6,6 +6,8 @@ const path = require('path');
 const vm = require('vm');
 const { verifyIndexHtmlAssetHashes } = require('../sync_version');
 const { generateAllOutputs } = require('../build_seo_topics');
+const { computeIndexHtml, computeSitemapXml } = require('../topics/sync_site');
+const { verifyIndexNowKeyFile, extractSitemapUrls, buildBaiduEndpoint } = require('../push_search_engines');
 
 async function runCoreDataSuite(ctx) {
   const {
@@ -45,10 +47,10 @@ async function runCoreDataSuite(ctx) {
       Array.isArray(loreData.PLACE_LANDMARK_EVENTS) &&
       loreData.PLACE_LANDMARK_EVENTS.length >= 60 &&
       Array.isArray(loreData.HISTORICAL_JOURNEYS) &&
-      loreData.HISTORICAL_JOURNEYS.length === 6 &&
+      loreData.HISTORICAL_JOURNEYS.length === 10 &&
       Array.isArray(loreData.STRATEGIC_PASSES) &&
       loreData.STRATEGIC_PASSES.length >= 18,
-    'ATLAS_LORE_DATA must provide era spans, landmark events, strategic passes, and 6 historical journeys'
+    'ATLAS_LORE_DATA must provide era spans, landmark events, strategic passes, and 10 historical journeys'
   );
   for (const p of loreData.STRATEGIC_PASSES) {
     assert(
@@ -147,6 +149,58 @@ async function runCoreDataSuite(ctx) {
       cjEstuary &&
       JSON.stringify(cjEstuary.lines[0][cjEstuary.lines[0].length - 1]) === JSON.stringify([121.15, 31.75]),
     'Huai (<1194), Yellow-Huai (1194–1855), and Yangtze Estuary ([121.15, 31.75]) river mouths must terminate on their respective paleo-coastlines'
+  );
+  const huangCanyon = hydro.rivers.find((r) => r.name === 'Huang' && r.rank === 1 && !r.appear && r.lines.length === 3);
+  const huangTongguanEast = hydro.rivers.find(
+    (r) => r.name === 'Huang' && r.rank === 1 && !r.appear && r.lines.length === 1 && r.lines[0][0][0] > 110
+  );
+  const weiRiver = hydro.rivers.find((r) => r.name === 'Wei' && r.rank === 2);
+  const fenRiver = hydro.rivers.find((r) => r.name === 'Fen' && r.rank === 2);
+  assert(
+    huangCanyon &&
+      huangTongguanEast &&
+      weiRiver &&
+      fenRiver &&
+      JSON.stringify(huangCanyon.lines[1][huangCanyon.lines[1].length - 1]) === JSON.stringify([110.27, 34.64]) &&
+      JSON.stringify(huangTongguanEast.lines[0][0]) === JSON.stringify([110.27, 34.64]) &&
+      JSON.stringify(weiRiver.lines[0][weiRiver.lines[0].length - 1]) === JSON.stringify([110.27, 34.64]) &&
+      huangCanyon.lines[1].some((p) => p[0] === 110.55 && p[1] === 35.5) &&
+      huangCanyon.lines[1].filter((p) => p[0] >= 109.5 && p[1] >= 35.0 && p[1] <= 39.0).every((p) => p[0] >= 110.25) &&
+      huangCanyon.lines[1].filter((p) => p[0] >= 109.8 && p[0] <= 111.5).every((p) => p[1] >= 34.6),
+    'Yellow River Jin-Shaan canyon (Huang lines[1]) must follow the real Jin-Shaan channel, connect with Fen ([110.55, 35.5]) and Wei ([110.27, 34.64]), and not bend westward or south of Tongguan'
+  );
+  const luoRiver = hydro.rivers.find((r) => r.name === 'Luo' && r.rank === 3 && !r.appear && !r.vanish);
+  const huangPre11 = hydro.rivers.find((r) => r.name === 'Huang' && r.rank === 1 && !r.appear && r.vanish === 11);
+  const huangSongNorth = hydro.rivers.find((r) => r.name === 'Huang' && r.rank === 1 && r.appear === 1048 && r.vanish === 1194);
+  const huangModern = hydro.rivers.find((r) => r.name === 'Huang' && r.rank === 1 && r.appear === 1855 && !r.vanish);
+  const hulaoNwFork = JSON.stringify([113.1, 34.89]);
+  assert(
+    luoRiver &&
+      huangPre11 &&
+      huangSongNorth &&
+      huangModern &&
+      JSON.stringify(huangTongguanEast.lines[0][huangTongguanEast.lines[0].length - 1]) === hulaoNwFork &&
+      huangTongguanEast.lines[0].some((p) => p[0] === 113.02 && p[1] === 34.85) &&
+      JSON.stringify(luoRiver.lines[0][luoRiver.lines[0].length - 1]) === JSON.stringify([113.02, 34.85]) &&
+      JSON.stringify(huangPre11.lines[0][0]) === hulaoNwFork &&
+      JSON.stringify(wangJing.lines[0][0]) === hulaoNwFork &&
+      JSON.stringify(huangSongNorth.lines[0][0]) === hulaoNwFork &&
+      JSON.stringify(huangDuohuai.lines[0][0]) === hulaoNwFork &&
+      JSON.stringify(huangModern.lines[1][0]) === hulaoNwFork,
+    'Yellow River Tongguan-east trunk and all 5 downstream courses must bifurcate at Hulao NW ([113.1, 34.89]) and join Luo River at [113.02, 34.85]'
+  );
+  assert(
+    huangPre11.lines[0].filter((p) => p[0] > 113.1).every((p) => p[1] >= 35.05),
+    'Pre-11 CE Yellow River course must flow northeast directly from Hulao NW without dipping southeast to Zhengzhou'
+  );
+  assert(
+    JSON.stringify(jiEarly.lines[0][0]) === JSON.stringify([112.45, 35.12]) &&
+      jiEarly.lines[0].some((p) => p[0] === 113.1 && p[1] === 34.89) &&
+      jiEarly.lines[0].some((p) => p[0] === 113.36 && p[1] === 34.88) &&
+      jiEarly.lines[0].some((p) => p[0] === 115.55 && p[1] === 35.12) &&
+      jiEarly.lines[0].some((p) => p[0] === 116.05 && p[1] === 35.58) &&
+      JSON.stringify(jiLate.lines[0][0]) === JSON.stringify([116.05, 35.58]),
+    'Pre-1128 Ji River must originate near Wangwu/Jiyuan ([112.45, 35.12]), split at Hulao NW ([113.1, 34.89]), flow east past Hulao ([113.36, 34.88]), Dingtao ([115.55, 35.12]), and Juye Ze ([116.05, 35.58]), while 1128–1855 Daqing River begins at Juye Ze ([116.05, 35.58])'
   );
 
   // 2. Validate modern provincial outlines
@@ -377,6 +431,36 @@ async function runCoreDataSuite(ctx) {
       pointInShape(120.12, 23.08, qingLateTw.shape),
     'Tainan Taijiang Inner Sea ([120.12, 23.08]) must remain an open coastal lagoon prior to 1823 CE and silt into land in s_qing_e2 (>=1823)'
   );
+  // 4b. Validate 4-stage Taiping Heavenly Kingdom territorial evolution across s_qing_e / e2 / e3 / e4
+  {
+    const tpE = snapshots.s_qing_e.polities.find((p) => p.title === '太平天国');
+    const tpE2 = snapshots.s_qing_e2.polities.find((p) => p.title === '太平天国');
+    const qE2 = snapshots.s_qing_e2.polities.find((p) => p.title === '清');
+    const tpE3 = snapshots.s_qing_e3.polities.find((p) => p.title === '太平天国');
+    const qE3 = snapshots.s_qing_e3.polities.find((p) => p.title === '清');
+    const tpE4 = snapshots.s_qing_e4.polities.find((p) => p.title === '太平天国');
+    const qE4 = snapshots.s_qing_e4.polities.find((p) => p.title === '清');
+    assert(!tpE, 's_qing_e (1796–1853) must keep 1851 Jintian Uprising as a point without a Taiping territory polygon');
+    assert(tpE2 && qE2 && tpE3 && qE3 && tpE4 && qE4, 's_qing_e2/e3/e4 must each contain both 清 and 太平天国 polygons');
+    for (const [lng, lat] of [[114.31, 30.55], [115.99, 29.71], [114.99, 27.11], [116.36, 27.95], [117.05, 30.51], [118.43, 29.87], [118.80, 32.06]]) {
+      assert(pointInShape(lng, lat, tpE2.shape) && !pointInShape(lng, lat, qE2.shape), `s_qing_e2 must include [${lng},${lat}] in Taiping`);
+    }
+    for (const [lng, lat] of [[112.94, 28.23], [114.93, 25.83], [120.58, 31.30], [120.15, 30.27]]) {
+      assert(!pointInShape(lng, lat, tpE2.shape) && pointInShape(lng, lat, qE2.shape), `s_qing_e2 must keep [${lng},${lat}] in Qing`);
+    }
+    for (const [lng, lat] of [[117.05, 30.51], [117.28, 31.86], [118.43, 29.87], [118.80, 32.06]]) {
+      assert(pointInShape(lng, lat, tpE3.shape) && !pointInShape(lng, lat, qE3.shape), `s_qing_e3 must retain [${lng},${lat}] in Taiping`);
+    }
+    for (const [lng, lat] of [[114.31, 30.55], [115.99, 29.71], [114.99, 27.11], [116.36, 27.95], [120.58, 31.30], [120.15, 30.27]]) {
+      assert(!pointInShape(lng, lat, tpE3.shape) && pointInShape(lng, lat, qE3.shape), `s_qing_e3 must return [${lng},${lat}] to Qing`);
+    }
+    for (const [lng, lat] of [[118.80, 32.06], [118.38, 31.33], [118.43, 29.87], [120.58, 31.30], [120.15, 30.27], [119.65, 29.08], [121.55, 29.87]]) {
+      assert(pointInShape(lng, lat, tpE4.shape) && !pointInShape(lng, lat, qE4.shape), `s_qing_e4 must include [${lng},${lat}] in Taiping`);
+    }
+    for (const [lng, lat] of [[114.31, 30.55], [115.99, 29.71], [114.99, 27.11], [117.05, 30.51], [121.47, 31.23]]) {
+      assert(!pointInShape(lng, lat, tpE4.shape) && pointInShape(lng, lat, qE4.shape), `s_qing_e4 must return [${lng},${lat}] to Qing`);
+    }
+  }
   for (const d of dynasties) {
     const snap = snapshots[d.snapKey];
     if (!snap || !Array.isArray(snap.polities)) continue;
@@ -411,7 +495,11 @@ async function runCoreDataSuite(ctx) {
   for (const c of corridors) {
     assert(enLocale.corridors && enLocale.corridors[c.key], `Missing English translation for corridor ${c.key}`);
   }
-  const zhouExceptions = new Set(['贵州', '北朝幽州', '曹魏徐州', '南阳邓州', '酒泉瓜州']);
+  const zhouExceptions = new Set([
+    '贵州', '北朝幽州', '曹魏徐州', '南阳邓州', '酒泉瓜州',
+    '关中诸州', '陇右诸州', '河东诸州', '河北诸州', '河南诸州', '海岱诸州',
+    '淮海诸州', '江表诸州', '荆襄诸州', '梁益诸州', '岭南诸州', '辽东诸州',
+  ]);
   for (const [zhKey, enVal] of Object.entries((enLocale && enLocale.dict) || {})) {
     if (zhKey.length >= 2 && zhKey.length <= 4 && zhKey.endsWith('州') && !zhouExceptions.has(zhKey)) {
       assert(
@@ -518,6 +606,8 @@ async function runCoreDataSuite(ctx) {
     'index.html',
     'persons.html',
     'places.html',
+    'about.html',
+    'about-en.html',
     ...dynasties.map((d) => `${d.key}.html`),
     ...(loreData.PERSON_PROFILES || []).filter((p) => p && p.isStory).map((s) => `story-${s.key}.html`),
     ...loreData.HISTORICAL_JOURNEYS.map((j) => `journey-${j.key}.html`),
@@ -535,35 +625,150 @@ async function runCoreDataSuite(ctx) {
     'battle-chibi.html',
     'battle-feishui.html',
   ];
+  const hubTopicFiles = new Set(['index.html', 'persons.html', 'places.html', 'about.html', 'about-en.html']);
+  const topicHubDirHtmls = [
+    generatedTopicMap.get('index.html') || '',
+    generatedTopicMap.get('persons.html') || '',
+    generatedTopicMap.get('places.html') || '',
+  ];
   for (const tf of expectedTopicFiles) {
     const tfHtml = generatedTopicMap.get(tf);
     assert(typeof tfHtml === 'string' && tfHtml.length > 0, `Missing static SEO topic page: topics/${tf}`);
     const expectedCanon = `https://deanchen.me/jiangshan-map/topics/${tf}`;
+    const isHub = hubTopicFiles.has(tf);
     assert(
       tfHtml.includes(`rel="canonical" href="${expectedCanon}"`) &&
         tfHtml.includes('application/ld+json') &&
-        (tf === 'index.html' ||
-          tf === 'persons.html' ||
-          tf === 'places.html' ||
-          tfHtml.includes('../?embed=1&')) &&
+        (isHub || tfHtml.includes('../?embed=1&')) &&
         !tfHtml.toLowerCase().includes('deanchensj.github.io') &&
         !tfHtml.includes('undefined') &&
         !tfHtml.includes('NaN') &&
         !/\b(zhanguo|xihan|donghan|sanguo|xijin|dongjin|nanbei|wudai|beisong|nansong|roc|prc)\s+Historical/i.test(tfHtml) &&
         sitemapXml.includes(`<loc>${expectedCanon}</loc>`) &&
-        indexHtml.includes(expectedCanon),
-      `Static topic page topics/${tf} must have canonical ${expectedCanon}, JSON-LD, ?embed=1 preview iframe, zero undefined/NaN, clean English naming, and be linked in sitemap.xml and index.html`
+        (isHub
+          ? indexHtml.includes(expectedCanon)
+          : !indexHtml.includes(expectedCanon) &&
+            topicHubDirHtmls.some((hubHtml) => hubHtml.includes(`href="${tf}"`))),
+      `Static topic page topics/${tf} must have canonical ${expectedCanon}, JSON-LD, ?embed=1 preview iframe, zero undefined/NaN, clean English naming, exist in sitemap.xml, and ${isHub ? 'be linked as a hub in index.html' : 'be linked from a static topic hub directory without hidden-link dumping in index.html'}`
     );
   }
+  assert(
+    indexHtml.includes('id="lnk-dynasty-topic"') &&
+      indexHtml.includes('href="topics/zhanguo.html"') &&
+      indexHtml.includes('id="lnk-more-guide"') &&
+      indexHtml.includes('href="topics/about.html"') &&
+      indexHtml.includes('id="lnk-more-support"') &&
+      indexHtml.includes('href="https://deanchen.me/support/" target="_blank" rel="noopener"'),
+    'index.html must expose visible crawlable links to topics/zhanguo.html, topics/about.html, and #lnk-more-support without noreferrer'
+  );
+  const aboutTopicHtml = generatedTopicMap.get('about.html') || '';
+  const aboutEnTopicHtml = generatedTopicMap.get('about-en.html') || '';
+  assert(
+    aboutTopicHtml.includes('href="index.html"') &&
+      aboutTopicHtml.includes('href="persons.html"') &&
+      aboutTopicHtml.includes('href="places.html"'),
+    'topics/about.html must link to topics/index.html, topics/persons.html, and topics/places.html'
+  );
+  for (const [label, html] of [
+    ['topics/about.html', aboutTopicHtml],
+    ['topics/about-en.html', aboutEnTopicHtml],
+  ]) {
+    assert(
+      html.includes('id="sec-support"') &&
+        html.includes('href="#sec-support"') &&
+        html.includes('data-track="topic-support-page"') &&
+        html.includes('data-track="topic-support-kofi"') &&
+        html.includes('href="https://deanchen.me/support/" target="_blank" rel="noopener"'),
+      `${label} must expose dedicated #sec-support section with data-track support links and preserve Referer for deanchen.me/support/`
+    );
+  }
+  verifyIndexNowKeyFile(ROOT);
+  assert.strictEqual(
+    buildBaiduEndpoint('https://deanchen.me', 'tok123'),
+    'http://data.zz.baidu.com/urls?site=https://deanchen.me&token=tok123',
+    'buildBaiduEndpoint() must preserve unencoded site URL for Baidu Ziyuan API'
+  );
+  const sitemapPushUrls = extractSitemapUrls(sitemapXml);
+  assert(
+    sitemapPushUrls.length >= expectedTopicFiles.length + 2 &&
+      sitemapPushUrls.includes('https://deanchen.me/jiangshan-map/') &&
+      sitemapPushUrls.includes('https://deanchen.me/jiangshan-map/topics/index.html'),
+    'extractSitemapUrls() must extract all Jiangshan Atlas URLs from sitemap.xml'
+  );
+  assert(
+    llmsTxt.includes('https://deanchen.me/jiangshan-map/topics/index.html'),
+    'llms.txt must link to https://deanchen.me/jiangshan-map/topics/index.html'
+  );
   verifyIndexHtmlAssetHashes(ROOT, indexHtml, appCode);
+
+  // CRLF regression check for Windows checkouts of index.html & sitemap.xml
+  {
+    const crlfIndex = indexHtml.replace(/\r?\n/g, '\r\n');
+    const expectedNavCloses = (indexHtml.match(/<\/nav>/g) || []).length;
+    const idx1 = computeIndexHtml(
+      [],
+      [],
+      [],
+      [],
+      dynasties,
+      snapshots,
+      loreData,
+      enLocale,
+      [],
+      [],
+      crlfIndex
+    );
+    const idx2 = computeIndexHtml(
+      [],
+      [],
+      [],
+      [],
+      dynasties,
+      snapshots,
+      loreData,
+      enLocale,
+      [],
+      [],
+      idx1.content
+    );
+    assert.strictEqual(
+      (idx1.content.match(/<\/nav>/g) || []).length,
+      expectedNavCloses,
+      'CRLF computeIndexHtml must not duplicate closing </nav> tag'
+    );
+    assert(
+      !/[^\r]\n/.test(idx1.content),
+      'CRLF computeIndexHtml output must preserve CRLF line endings'
+    );
+    assert.strictEqual(
+      idx2.content,
+      idx1.content,
+      'CRLF computeIndexHtml must be idempotent across repeated runs'
+    );
+
+    const crlfSitemap = sitemapXml.replace(/\r?\n/g, '\r\n');
+    const sm1 = computeSitemapXml([], [], [], [], [], [], crlfSitemap);
+    const sm2 = computeSitemapXml([], [], [], [], [], [], sm1.content);
+    assert(
+      !/[^\r]\n/.test(sm1.content),
+      'CRLF computeSitemapXml output must preserve CRLF line endings'
+    );
+    assert.strictEqual(
+      sm2.content,
+      sm1.content,
+      'CRLF computeSitemapXml must be idempotent across repeated runs'
+    );
+  }
 
   // 8. Verify AI-Native API (window.atlasAPI: locate / resolvePlace / inspect), PLACE_GAZETTEER, llms.txt & skill
   for (const strayFile of [
     'app.js',
-    'atlas_trace.js',
+    'atlas_person.js',
+    'atlas_genealogy.js',
     'atlas_search.js',
     'atlas_api.js',
     'atlas_quiz.js',
+    'atlas_quiz_era.js',
     'lore_data.js',
     'lore_core.js',
     'lore_detail.js',
@@ -582,6 +787,10 @@ async function runCoreDataSuite(ctx) {
   assert(
     !fs.existsSync(path.join(JS_DIR, 'lore_data.js')),
     'Legacy monolithic js/lore_data.js must not exist; lore data is split into js/lore_core.js and js/lore_detail.js'
+  );
+  assert(
+    !fs.existsSync(path.join(JS_DIR, 'atlas_trace.js')),
+    'Legacy monolithic js/atlas_trace.js must not exist; it is split into js/atlas_person.js and js/atlas_genealogy.js'
   );
   assert(fs.existsSync(llmsTxtPath), 'llms.txt must exist in repository root');
   assert(fs.existsSync(skillMdPath), 'skills/jiangshan-atlas/SKILL.md must exist');
@@ -604,17 +813,11 @@ async function runCoreDataSuite(ctx) {
     'app.js & llms.txt must expose window.atlasAPI (locate, resolvePlace, inspect), multi-stop route rendering, PLACE_GAZETTEER, and URL deep-link protocol'
   );
 
-  const TRACE_METHODS = [
-    'toggleGenealogySheetExpand',
-    '_clearActiveTrace',
+  const PERSON_METHODS = [
     '_clearActivePerson',
-    'closeGenealogyCard',
-    '_personSearchAliases',
-    '_resolvePersonProfile',
     '_formatPersonSpan',
     '_tailorPersonEvent',
     '_collectPersonEvents',
-    '_resolvePersonProfiles',
     '_eventsSharePlace',
     '_buildPersonTracksAndEvents',
     'openPersonChronicle',
@@ -637,26 +840,41 @@ async function runCoreDataSuite(ctx) {
     '_renderPersonChronicleCard',
     '_renderPersonFooter',
     '_hidePersonFooter',
+    '_getCustomRouteVisibleTopFrac',
+    '_buildJourneySegmentInfo',
+    '_renderCartographicTrajectory',
+    '_rescaleActivePersonPins',
+  ];
+  const GENEALOGY_METHODS = [
+    'toggleGenealogySheetExpand',
+    '_clearActiveTrace',
     '_syncTracedPrefecture',
     '_resolvePlaceLoreBanner',
     '_findNearbyPass',
     '_collectPlaceEventsForDynasty',
-    '_findNearestTouchNode',
     '_stripModernProvincePrefix',
     '_resolveModernLocationAt',
     '_getCanonicalPlaces',
     '_findNearestSettlement',
-    '_polityAt',
     '_shapeAnchorOrCentroid',
     '_minVertexDistSq',
     '_resolveEraPlaceAt',
     '_resolveModernIdentity',
     'openGenealogyAt',
-    '_getCustomRouteVisibleTopFrac',
-    '_buildJourneySegmentInfo',
-    '_renderCartographicTrajectory',
+    '_polityPhaseRuns',
+    '_polityProfileFor',
+    '_resolvePolity',
+    '_polityStages',
+    '_polityEvents',
+    'openPolity',
+    'openPolityByKey',
+    '_uncuratedPolityMeta',
+    '_polityRulerLabel',
+    '_renderPolityPane',
+    '_highlightPolityEvent',
+    '_getPolityMonarchs',
   ];
-  const TRACE_STATIC_PROPS = [
+  const CONTROLLER_STATIC_PROPS = [
     'PERSON_PROFILES',
     'PERSON_TRACK_PALETTE',
     'PLACE_LANDMARK_EVENTS',
@@ -669,6 +887,9 @@ async function runCoreDataSuite(ctx) {
     '_searchPlaceholder',
     '_getSearchSampleQueries',
     '_getSearchShowcasePool',
+    '_personSearchAliases',
+    '_resolvePersonProfile',
+    '_resolvePersonProfiles',
     '_ensureSearchIndex',
     '_parseChineseNumber',
     '_getCompiledEraSpans',
@@ -688,7 +909,6 @@ async function runCoreDataSuite(ctx) {
     'stepCustomRoute',
     '_renderCustomRouteCard',
     '_parsePlaceList',
-    '_parseYearList',
     '_parsePlaceTokens',
     'resolvePlace',
     '_resolvePlaceUncached',
@@ -697,7 +917,6 @@ async function runCoreDataSuite(ctx) {
     '_renderCustomRoute',
     'inspect',
     'locate',
-    '_restoreFromQuery',
     '_registerWebMcpTools',
   ];
   const QUIZ_METHODS = [
@@ -717,6 +936,31 @@ async function runCoreDataSuite(ctx) {
     '_evaluateLocateClick',
     '_finishChallenge',
     '_openQuizPoster',
+  ];
+  const ERA_QUIZ_METHODS = [
+    '_scoreEraGuess',
+    '_getEraPhaseBounds',
+    '_pickEraMilestone',
+    '_buildEraChallengeDeck',
+    '_buildEraClueText',
+    '_getEraScaleSegments',
+    '_eraYearToPct',
+    '_eraPctToYear',
+    '_eraDynastyAtYear',
+    '_shiftEraGuessYear',
+    '_preloadEraRoundSnapshot',
+    'startEraChallenge',
+    'presentEraRound',
+    '_renderEraQuestionCard',
+    '_revealEraHint',
+    '_renderEraDock',
+    '_updateEraDockNeedleOnly',
+    '_evaluateEraGuess',
+    '_renderEraAnsweredVerdict',
+    '_formatEraChallengeFinishSummary',
+    '_finishEraChallenge',
+    '_handleEraQuizKeydown',
+    '_refreshEraChallengeLocale',
   ];
   const NARRATOR_METHODS = [
     '_hasSpeechSynthesis',
@@ -740,18 +984,48 @@ async function runCoreDataSuite(ctx) {
     'stopNarrator',
     'toggleNarrator',
   ];
-  for (const traceMethod of TRACE_METHODS) {
-    const desc = Object.getOwnPropertyDescriptor(ControllerClass.prototype, traceMethod);
+  const FEEDBACK_METHODS = [
+    '_fbText',
+    '_buildFeedbackContext',
+    '_ensureFeedbackModalDom',
+    '_switchFeedbackTab',
+    '_updateFeedbackUi',
+    '_renderFeedbackList',
+    '_fetchPublicComments',
+    '_submitFeedbackForm',
+    'openFeedbackModal',
+    '_closeFeedbackModal',
+  ];
+  const ANNOTATE_METHODS = [
+    'openAnnotateBar',
+    'closeAnnotateBar',
+    'setAnnotateTool',
+    'undoAnnotation',
+    'clearAnnotations',
+    'exportAnnotatedMap',
+    '_onAnnotPointerDown',
+    '_onAnnotPointerMove',
+    '_onAnnotPointerUp',
+  ];
+  for (const personMethod of PERSON_METHODS) {
+    const desc = Object.getOwnPropertyDescriptor(ControllerClass.prototype, personMethod);
     assert(
       desc && typeof desc.value === 'function' && desc.enumerable === false,
-      `atlas_trace.js must attach ${traceMethod} as a non-enumerable method on HistoricalAtlasController.prototype`
+      `atlas_person.js must attach ${personMethod} as a non-enumerable method on HistoricalAtlasController.prototype`
     );
   }
-  for (const traceStaticProp of TRACE_STATIC_PROPS) {
-    const sDesc = Object.getOwnPropertyDescriptor(ControllerClass, traceStaticProp);
+  for (const genealogyMethod of GENEALOGY_METHODS) {
+    const desc = Object.getOwnPropertyDescriptor(ControllerClass.prototype, genealogyMethod);
+    assert(
+      desc && typeof desc.value === 'function' && desc.enumerable === false,
+      `atlas_genealogy.js must attach ${genealogyMethod} as a non-enumerable method on HistoricalAtlasController.prototype`
+    );
+  }
+  for (const ctrlStaticProp of CONTROLLER_STATIC_PROPS) {
+    const sDesc = Object.getOwnPropertyDescriptor(ControllerClass, ctrlStaticProp);
     assert(
       sDesc && (typeof sDesc.get === 'function' || Array.isArray(sDesc.value)),
-      `atlas_trace.js must attach static property ${traceStaticProp} onto HistoricalAtlasController`
+      `HistoricalAtlasController must expose static property ${ctrlStaticProp}`
     );
   }
   for (const searchMethod of SEARCH_METHODS) {
@@ -775,11 +1049,32 @@ async function runCoreDataSuite(ctx) {
       `atlas_quiz.js must attach ${quizMethod} as a non-enumerable method on HistoricalAtlasController.prototype`
     );
   }
+  for (const eraMethod of ERA_QUIZ_METHODS) {
+    const desc = Object.getOwnPropertyDescriptor(ControllerClass.prototype, eraMethod);
+    assert(
+      desc && typeof desc.value === 'function' && desc.enumerable === false,
+      `atlas_quiz_era.js must attach ${eraMethod} as a non-enumerable method on HistoricalAtlasController.prototype`
+    );
+  }
   for (const narratorMethod of NARRATOR_METHODS) {
     const desc = Object.getOwnPropertyDescriptor(ControllerClass.prototype, narratorMethod);
     assert(
       desc && typeof desc.value === 'function' && desc.enumerable === false,
       `atlas_narrator.js must attach ${narratorMethod} as a non-enumerable method on HistoricalAtlasController.prototype`
+    );
+  }
+  for (const fbMethod of FEEDBACK_METHODS) {
+    const desc = Object.getOwnPropertyDescriptor(ControllerClass.prototype, fbMethod);
+    assert(
+      desc && typeof desc.value === 'function' && desc.enumerable === false,
+      `atlas_feedback.js must attach ${fbMethod} as a non-enumerable method on HistoricalAtlasController.prototype`
+    );
+  }
+  for (const annotMethod of ANNOTATE_METHODS) {
+    const desc = Object.getOwnPropertyDescriptor(ControllerClass.prototype, annotMethod);
+    assert(
+      desc && typeof desc.value === 'function' && desc.enumerable === false,
+      `atlas_annotate.js must attach ${annotMethod} as a non-enumerable method on HistoricalAtlasController.prototype`
     );
   }
   {
@@ -790,16 +1085,33 @@ async function runCoreDataSuite(ctx) {
     controllerBundles[0].script.runInContext(appOnlySandbox);
     const BaseClass = appOnlySandbox.window.HistoricalAtlasController;
     for (const m of [
-      ...TRACE_METHODS,
+      ...PERSON_METHODS,
+      ...GENEALOGY_METHODS,
       ...SEARCH_METHODS,
       ...API_METHODS,
       ...QUIZ_METHODS,
+      ...ERA_QUIZ_METHODS,
       ...NARRATOR_METHODS,
+      ...FEEDBACK_METHODS,
+      ...ANNOTATE_METHODS,
     ]) {
       assert.strictEqual(
         Object.prototype.hasOwnProperty.call(BaseClass.prototype, m),
         false,
         `Method ${m} must live in its dedicated mixin module, not in js/app.js`
+      );
+    }
+    for (const coreApiBootMethod of [
+      '_parseYearList',
+      '_matchPrefectureNames',
+      '_restoreFromQuery',
+      '_isApiLoaded',
+      '_ensureApi',
+    ]) {
+      assert.strictEqual(
+        typeof BaseClass.prototype[coreApiBootMethod],
+        'function',
+        `Method ${coreApiBootMethod} must live in js/app.js for fast deep-link boot without atlas_api.js`
       );
     }
 
@@ -811,14 +1123,17 @@ async function runCoreDataSuite(ctx) {
     const ReorderedClass = orderSandbox.window.HistoricalAtlasController;
     assert(
       typeof ReorderedClass === 'function' &&
-        TRACE_METHODS.every((m) => typeof ReorderedClass.prototype[m] === 'function') &&
+        PERSON_METHODS.every((m) => typeof ReorderedClass.prototype[m] === 'function') &&
+        GENEALOGY_METHODS.every((m) => typeof ReorderedClass.prototype[m] === 'function') &&
         SEARCH_METHODS.every((m) => typeof ReorderedClass.prototype[m] === 'function') &&
         API_METHODS.every((m) => typeof ReorderedClass.prototype[m] === 'function') &&
         QUIZ_METHODS.every((m) => typeof ReorderedClass.prototype[m] === 'function') &&
+        ERA_QUIZ_METHODS.every((m) => typeof ReorderedClass.prototype[m] === 'function') &&
         NARRATOR_METHODS.every((m) => typeof ReorderedClass.prototype[m] === 'function') &&
+        FEEDBACK_METHODS.every((m) => typeof ReorderedClass.prototype[m] === 'function') &&
         Array.isArray(ReorderedClass.PERSON_TRACK_PALETTE) &&
         ReorderedClass.PERSON_TRACK_PALETTE.length >= 3,
-      'atlas_trace.js, atlas_search.js, atlas_api.js, atlas_quiz.js, and atlas_narrator.js loaded before app.js must attach all mixin methods via window.__ATLAS_MIXINS'
+      'atlas_person.js, atlas_genealogy.js, atlas_search.js, atlas_api.js, atlas_quiz.js, and atlas_narrator.js loaded before app.js must attach all mixin methods via window.__ATLAS_MIXINS'
     );
     assert.strictEqual(
       orderSandbox.window.__ATLAS_MIXINS.length,
@@ -950,8 +1265,11 @@ async function runCoreDataSuite(ctx) {
                 vLore: '11223344',
                 vHant: '55667788',
                 vQuiz: '99aabbcc',
+                vQuizEra: '12345678',
                 vQuizPoster: '00112233',
                 vNarrator: 'ddeeff00',
+                vFeedback: '1122aabb',
+                vAnnotate: '3344ccdd',
               },
             }
           : null,
@@ -982,6 +1300,11 @@ async function runCoreDataSuite(ctx) {
       '_lazyAssetUrl must read data-v-quiz from #atlas-app-script'
     );
     assert.strictEqual(
+      ctrl._lazyAssetUrl('js/atlas_quiz_era.js', 'vQuizEra'),
+      'js/atlas_quiz_era.js?v=12345678',
+      '_lazyAssetUrl must read data-v-quiz-era from #atlas-app-script'
+    );
+    assert.strictEqual(
       ctrl._lazyAssetUrl('js/quiz_poster.js', 'vQuizPoster'),
       'js/quiz_poster.js?v=00112233',
       '_lazyAssetUrl must read data-v-quiz-poster from #atlas-app-script'
@@ -991,8 +1314,23 @@ async function runCoreDataSuite(ctx) {
       'js/atlas_narrator.js?v=ddeeff00',
       '_lazyAssetUrl must read data-v-narrator from #atlas-app-script'
     );
+    assert.strictEqual(
+      ctrl._lazyAssetUrl('js/atlas_feedback.js', 'vFeedback'),
+      'js/atlas_feedback.js?v=1122aabb',
+      '_lazyAssetUrl must read data-v-feedback from #atlas-app-script'
+    );
+    assert.strictEqual(
+      ctrl._lazyAssetUrl('js/atlas_annotate.js', 'vAnnotate'),
+      'js/atlas_annotate.js?v=3344ccdd',
+      '_lazyAssetUrl must read data-v-annotate from #atlas-app-script'
+    );
     assert.strictEqual(ctrl._hasZhHant(), true, '_hasZhHant must detect loaded ZH_HANT_CONV');
     assert.strictEqual(ctrl._isQuizLoaded(), true, '_isQuizLoaded must detect installed AtlasQuizMixin');
+    assert.strictEqual(
+      ctrl._isEraQuizLoaded(),
+      true,
+      '_isEraQuizLoaded must detect installed AtlasEraQuizMixin'
+    );
     assert.strictEqual(
       ctrl._isNarratorLoaded(),
       true,
@@ -1058,15 +1396,48 @@ async function runCoreDataSuite(ctx) {
         !perfReport.syncScripts.some((s) => s.relPath === 'js/lore_detail.js') &&
         !perfReport.syncScripts.some((s) => s.relPath === 'js/zh_hant.js') &&
         !perfReport.syncScripts.some((s) => s.relPath === 'js/atlas_quiz.js') &&
+        !perfReport.syncScripts.some((s) => s.relPath === 'js/atlas_quiz_era.js') &&
         !perfReport.syncScripts.some((s) => s.relPath === 'js/atlas_narrator.js') &&
+        !perfReport.syncScripts.some((s) => s.relPath === 'js/atlas_person.js') &&
+        !perfReport.syncScripts.some((s) => s.relPath === 'js/atlas_genealogy.js') &&
         perfReport.lazyScripts.some((s) => s.relPath === 'js/lore_detail.js') &&
         perfReport.lazyScripts.some((s) => s.relPath === 'js/zh_hant.js') &&
         perfReport.lazyScripts.some((s) => s.relPath === 'js/atlas_quiz.js') &&
-        perfReport.lazyScripts.some((s) => s.relPath === 'js/atlas_narrator.js'),
-      'index.html must load js/lore_core.js synchronously and defer js/lore_detail.js, js/zh_hant.js, js/atlas_quiz.js, and js/atlas_narrator.js as lazy bundles'
+        perfReport.lazyScripts.some((s) => s.relPath === 'js/atlas_quiz_era.js') &&
+        perfReport.lazyScripts.some((s) => s.relPath === 'js/atlas_narrator.js') &&
+        perfReport.lazyScripts.some((s) => s.relPath === 'js/atlas_person.js') &&
+        perfReport.lazyScripts.some((s) => s.relPath === 'js/atlas_genealogy.js'),
+      'index.html must load js/lore_core.js synchronously and defer js/lore_detail.js, js/zh_hant.js, js/atlas_quiz.js, js/atlas_narrator.js, js/atlas_person.js, and js/atlas_genealogy.js as lazy bundles'
     );
   }
 
+
+  // Core vs. lazy person profile tier invariant
+  {
+    const coreOnlyCtx = { window: {} };
+    vm.runInNewContext(fs.readFileSync(path.join(JS_DIR, 'lore_core.js'), 'utf8'), coreOnlyCtx);
+    const coreProfiles = coreOnlyCtx.window.ATLAS_LORE_DATA.PERSON_PROFILES;
+    for (const p of coreProfiles) {
+      if (p && !p.isStory && !p.isRelic && !p.journeyKey) {
+        assert(
+          (p.evCount || 0) >= 5,
+          `C-tier (evCount<=4) person profiles belong in lore_detail.js PERSON_PROFILES_LAZY (found ${p.key} with evCount=${p.evCount})`
+        );
+      }
+    }
+    const lazyProfiles = loreData.PERSON_PROFILES_LAZY || [];
+    for (const p of lazyProfiles) {
+      assert(
+        p && !p.journeyKey && !p.isStory && !p.isRelic,
+        `PERSON_PROFILES_LAZY entry "${p && p.key}" must not be a journey, story, or relic`
+      );
+    }
+    const mergedKeys = new Set();
+    for (const p of loreData.PERSON_PROFILES || []) {
+      assert(!mergedKeys.has(p.key), `Duplicate PERSON_PROFILES key "${p.key}" across core and lazy lists`);
+      mergedKeys.add(p.key);
+    }
+  }
 
   ctx.stats.provRingCount = provRingCount;
   ctx.stats.totalSettlements = totalSettlements;

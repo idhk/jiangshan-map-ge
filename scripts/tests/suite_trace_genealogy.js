@@ -112,6 +112,30 @@ async function runTraceGenealogySuite(ctx) {
       `Missing required PLACE_LANDMARK_EVENTS entry ${dk}:${yr}`
     );
   }
+  const imEvent = loreData.PLACE_LANDMARK_EVENTS.find((ev) => ev.id === 'roc:1947b');
+  assert(
+    imEvent &&
+      imEvent.dynastyKey === 'roc' &&
+      imEvent.year === 1947 &&
+      imEvent.month === 5 &&
+      imEvent.site.includes('王爷庙') &&
+      imEvent.site.includes('乌兰浩特') &&
+      imEvent.siteEn.includes('Wangyemiao') &&
+      imEvent.siteEn.includes('Ulanhot'),
+    'Missing or malformed roc:1947b Inner Mongolia Autonomous Government landmark event'
+  );
+  const imPrcDyn = sandbox.window.DYNASTY_DATA.find((d) => d.key === 'prc');
+  const hinggan = imPrcDyn && (imPrcDyn.settlements || []).find((s) => s.modern === '兴安盟');
+  assert(
+    hinggan &&
+      hinggan.remark &&
+      hinggan.remark.includes('王爷庙') &&
+      hinggan.remark.includes('1947年5月') &&
+      sandbox.window.EN_LOCALE &&
+      sandbox.window.EN_LOCALE.dict &&
+      sandbox.window.EN_LOCALE.dict[hinggan.remark],
+    'PRC settlement 兴安盟 must include 1947 Wangyemiao remark and its English translation'
+  );
   for (const sk of ['s_ming_b']) {
     const mingPol = snapshots[sk].polities.find((p) => p.title === '明');
     assert(
@@ -168,11 +192,13 @@ async function runTraceGenealogySuite(ctx) {
   const controlStripMatch = indexHtml.match(/<div class="control-strip"[\s\S]*?<\/div>\s*<div id="layers-popover"/);
   assert(
     controlStripMatch &&
-      !controlStripMatch[0].includes('id="act-challenge"') &&
+      controlStripMatch[0].includes('id="act-challenge"') &&
+      controlStripMatch[0].indexOf('id="act-challenge"') <
+        controlStripMatch[0].indexOf('id="act-layers-menu"') &&
       !controlStripMatch[0].includes('id="act-journey-menu"') &&
       !indexHtml.includes('id="journey-popover"') &&
-      appCode.includes('sr-quiz-link'),
-    '.control-strip must stay minimal without #act-journey-menu or #act-challenge, and Quiz must mount cleanly in the search box dropdown'
+      !appCode.includes('sr-quiz-link'),
+    '.control-strip must include #act-challenge before #act-layers-menu without #act-journey-menu, and blank search dropdown must not duplicate .sr-quiz-link'
   );
   assert(
     indexHtml.includes('id="scale-label-text">500 km</div>') &&
@@ -283,23 +309,29 @@ async function runTraceGenealogySuite(ctx) {
       mockLoreEl.innerHTML.includes('洞庭湖口 · 江湖锁钥'),
     `Expected #genealogy-lore at Yueyang to render curated city lore banner, got ${mockLoreEl.innerHTML}`
   );
+  assert(
+    !mockSubEl.innerHTML.includes('°E') && !mockSubEl.innerHTML.includes('°N'),
+    `Expected named city #genealogy-sub to omit raw coordinates, got ${mockSubEl.innerHTML}`
+  );
   const tangRowHtml = mockTimelineItems[9].innerHTML;
   const rocRowHtml = mockTimelineItems[16].innerHTML;
   const prcRowHtml = mockTimelineItems[17].innerHTML;
   assert(
-    tangRowHtml.includes('邻近古城：岳州（即此地）') &&
+    tangRowHtml.includes('古城：岳州') &&
+      !tangRowHtml.includes('（即此地）') &&
       tangRowHtml.includes('开元四年张说谪守岳州，始建岳阳楼'),
-    `Expected Tang row at Yueyang to surface per-dynasty settlement remark 开元四年张说谪守岳州，始建岳阳楼, got ${tangRowHtml}`
+    `Expected Tang row at Yueyang to surface 古城：岳州 and settlement remark 开元四年张说谪守岳州，始建岳阳楼, got ${tangRowHtml}`
   );
   assert(
-    rocRowHtml.includes('中华民国') && rocRowHtml.includes('邻近古城：岳阳（即此地）'),
-    `Expected ROC row at Yueyang to resolve 邻近古城：岳阳（即此地）, got ${rocRowHtml}`
+    rocRowHtml.includes('中华民国') && rocRowHtml.includes('古城：岳阳'),
+    `Expected ROC row at Yueyang to resolve 古城：岳阳, got ${rocRowHtml}`
   );
   assert(
     prcRowHtml.includes('中华人民共和国') &&
       prcRowHtml.includes('湖南省 · 岳阳') &&
-      prcRowHtml.includes('现代城市：岳阳（即此地）'),
-    `Expected PRC row at Yueyang to display 湖南省 · 岳阳 and 现代城市：岳阳（即此地）, got ${prcRowHtml}`
+      prcRowHtml.includes('现代城市：岳阳') &&
+      !prcRowHtml.includes('（即此地）'),
+    `Expected PRC row at Yueyang to display 湖南省 · 岳阳 and 现代城市：岳阳, got ${prcRowHtml}`
   );
   ctrl.openGenealogyAt(112.24, 30.33, null, { fromYearSync: true });
   assert.strictEqual(mockTimelineItems.length, 18, 'Expected 18 rows at Jingzhou (江陵)');
@@ -317,10 +349,10 @@ async function runTraceGenealogySuite(ctx) {
     `Expected Qing row at Jingzhou not to show misleading 100 km neighbor 宜昌府, got ${jzQingHtml}`
   );
   assert(
-    jzRocHtml.includes('邻近古城：荆州（即此地）') &&
+    jzRocHtml.includes('古城：荆州') &&
       jzPrcHtml.includes('湖北省 · 荆州') &&
-      jzPrcHtml.includes('现代城市：荆州（即此地）'),
-    `Expected ROC and PRC rows at Jingzhou to resolve 荆州（即此地）, got ROC=${jzRocHtml} PRC=${jzPrcHtml}`
+      jzPrcHtml.includes('现代城市：荆州'),
+    `Expected ROC and PRC rows at Jingzhou to resolve 荆州, got ROC=${jzRocHtml} PRC=${jzPrcHtml}`
   );
   ctrl.openGenealogyAt(113.38, 31.69, null, { fromYearSync: true });
   assert(
@@ -335,13 +367,22 @@ async function runTraceGenealogySuite(ctx) {
       mockLoreEl.innerHTML.includes('雄关形胜'),
     `Expected #genealogy-lore at Hangu Pass to render Strategic Pass banner, got ${mockLoreEl.innerHTML}`
   );
+  // Unnamed open-sea point still includes raw coordinates in #genealogy-sub
+  mockSubEl.innerHTML = '';
+  mockSubEl.textContent = '';
+  ctrl.openGenealogyAt(126.5, 29.5, null, { fromYearSync: true });
+  const unnamedSubText = mockSubEl.innerHTML || mockSubEl.textContent || '';
+  assert(
+    unnamedSubText.includes('126.50°E') && unnamedSubText.includes('29.50°N'),
+    `Expected unnamed open-sea point to retain raw coordinates in #genealogy-sub, got ${unnamedSubText}`
+  );
   // A site with one entry per name (江宁 → 天京 → 江宁, 承天府 → 台湾府) shows the entry on the map that year.
   const prevYearGen = ctrl.year;
   const prevDynastyIdxGen = ctrl.dynastyIdx;
   for (const [yr, lng, lat, shown, hidden] of [
-    [1860, 118.801, 32.061, '邻近古城：天京（即此地）', '邻近古城：江宁'],
+    [1860, 118.801, 32.061, '古城：天京', '古城：江宁'],
     [1870, 118.801, 32.061, '1864 年湘军攻克天京复置', '1853 年太平军攻占改称天京'],
-    [1670, 120.211, 23.001, '邻近古城：承天府（即此地）', '台湾府（即此地）'],
+    [1670, 120.211, 23.001, '古城：承天府', '古城：台湾府'],
   ]) {
     ctrl.year = yr;
     ctrl.dynastyIdx = ctrl._findDynastyIndex(yr);
@@ -354,6 +395,87 @@ async function runTraceGenealogySuite(ctx) {
   }
   ctrl.year = prevYearGen;
   ctrl.dynastyIdx = prevDynastyIdxGen;
+  // 23a-2b. Verify multi-polity / non-eponymous polity attribution includes sampled year without cluttering unified eras
+  {
+    const savedYear = ctrl.year;
+    const savedDynIdx = ctrl.dynastyIdx;
+    const savedLoc = ctrl.locale;
+
+    ctrl.locale = 'zh';
+    ctrl.year = 2026;
+    ctrl.dynastyIdx = 17;
+    ctrl.openGenealogyAt(112.451, 34.621, '洛阳', { fromYearSync: true });
+    const lyWudai950 = mockTimelineItems[10].innerHTML;
+    const lyTang = mockTimelineItems[9].innerHTML;
+    const lyXihan = mockTimelineItems[2].innerHTML;
+    const lyNansong = mockTimelineItems[12].innerHTML;
+    assert(
+      lyWudai950.includes('属 后汉（950年）') &&
+        lyWudai950.includes('后唐都城') &&
+        lyWudai950.includes('兴教门之变'),
+      `Expected Luoyang Five Dynasties row at 2026 CE to show 属 后汉（950年） with capital badge and Xingjiao Gate event, got ${lyWudai950}`
+    );
+    assert(
+      lyTang.includes('属 唐') && !lyTang.includes('属 唐（741年）'),
+      `Expected unified Tang row at Luoyang to stay clean as 属 唐, got ${lyTang}`
+    );
+    assert(
+      lyXihan.includes('属 汉') && !lyXihan.includes('属 汉（前100年）'),
+      `Expected unified Western Han row at Luoyang to stay clean as 属 汉, got ${lyXihan}`
+    );
+    assert(
+      lyNansong.includes('属 金（1200年）'),
+      `Expected Southern Song row at Luoyang to show 属 金（1200年）, got ${lyNansong}`
+    );
+
+    ctrl.year = 926;
+    ctrl.dynastyIdx = 10;
+    ctrl.openGenealogyAt(112.451, 34.621, '洛阳', { fromYearSync: true });
+    const lyWudai926 = mockTimelineItems[10].innerHTML;
+    assert(
+      lyWudai926.includes('属 后唐（926年）'),
+      `Expected Luoyang Five Dynasties row at 926 CE to dynamically switch to 属 后唐（926年）, got ${lyWudai926}`
+    );
+
+    ctrl.locale = 'en';
+    ctrl.year = 950;
+    ctrl.dynastyIdx = 10;
+    ctrl.openGenealogyAt(112.451, 34.621, 'Luoyang', { fromYearSync: true });
+    const lyWudai950En = mockTimelineItems[10].innerHTML;
+    assert(
+      lyWudai950En.includes('Realm: Later Han (950 CE)'),
+      `Expected English Luoyang Five Dynasties row at 950 CE to show Realm: Later Han (950 CE), got ${lyWudai950En}`
+    );
+    ctrl.year = 926;
+    ctrl.openGenealogyAt(112.451, 34.621, 'Luoyang', { fromYearSync: true });
+    const lyWudai926En = mockTimelineItems[10].innerHTML;
+    assert(
+      lyWudai926En.includes('Realm: Later Tang (926 CE)'),
+      `Expected English Luoyang Five Dynasties row at 926 CE to show Realm: Later Tang (926 CE), got ${lyWudai926En}`
+    );
+
+    // Trailing parenthesis merge check: Taipei in 1900 CE belongs to 台湾（日占）
+    ctrl.locale = 'zh';
+    ctrl.year = 1900;
+    ctrl.dynastyIdx = 15;
+    ctrl.openGenealogyAt(121.565, 25.033, '台北', { fromYearSync: true });
+    const tpQing1900 = mockTimelineItems[15].innerHTML;
+    assert(
+      tpQing1900.includes('台湾（日占 · 1900年）') && !tpQing1900.includes('）（'),
+      `Expected Taipei Qing row at 1900 CE to merge trailing parenthesis cleanly, got ${tpQing1900}`
+    );
+    ctrl.locale = 'en';
+    ctrl.openGenealogyAt(121.565, 25.033, 'Taipei', { fromYearSync: true });
+    const tpQing1900En = mockTimelineItems[15].innerHTML;
+    assert(
+      tpQing1900En.includes('Taiwan (Japanese-occupied, 1900 CE)') && !tpQing1900En.includes(') ('),
+      `Expected English Taipei Qing row at 1900 CE to merge trailing parenthesis cleanly, got ${tpQing1900En}`
+    );
+
+    ctrl.year = savedYear;
+    ctrl.dynastyIdx = savedDynIdx;
+    ctrl.locale = savedLoc;
+  }
   const prevLocaleGen = ctrl.locale;
   ctrl.locale = 'en';
   const genSampleSettlements = FAST_MODE
@@ -370,6 +492,46 @@ async function runTraceGenealogySuite(ctx) {
       `English genealogy-lore for ${s.ancient} contains CJK: "${mockLoreEl.innerHTML}"`
     );
   }
+  // 23a-3. Verify ancient shoreline / coastal fallback
+  const getTimelineHtml = (lng, lat, label, locale) => {
+    ctrl.locale = locale;
+    ctrl.openGenealogyAt(lng, lat, label, { fromYearSync: true });
+    return mockTimelineItems.map((el) => el.innerHTML);
+  };
+  const shZh = getTimelineHtml(121.47, 31.23, '上海', 'zh');
+  assert(
+    shZh.some((t) => t.includes('秦') && t.includes('古海岸线外 / 滨海') && t.includes('近岸政区：') && t.includes('会稽郡')),
+    `Expected Shanghai in Qin (zh) to show coastal_unaccreted + nearest shore 会稽郡, got ${JSON.stringify(shZh.slice(0, 4))}`
+  );
+  assert(
+    shZh.some((t) => t.includes('西汉') && t.includes('古海岸线外 / 滨海') && t.includes('扬州') && t.includes('会稽郡')),
+    `Expected Shanghai in Western Han (zh) to show coastal_unaccreted + nearest shore 扬州·会稽郡, got ${JSON.stringify(shZh.slice(0, 4))}`
+  );
+  const shEn = getTimelineHtml(121.47, 31.23, '上海', 'en');
+  assert(
+    shEn.some((t) => t.includes('(Beyond ancient shoreline / Coastal)') && t.includes('Nearest shore:')),
+    `Expected Shanghai in Qin/Han (en) to show coastal_unaccreted + Nearest shore, got ${JSON.stringify(shEn.slice(0, 4))}`
+  );
+  const dyZh = getTimelineHtml(118.67, 37.43, '东营', 'zh');
+  assert(
+    dyZh.some((t) => t.includes('西汉') && t.includes('古海岸线外 / 滨海')),
+    `Expected Dongying in Western Han to show coastal_unaccreted, got ${JSON.stringify(dyZh.slice(0, 4))}`
+  );
+  const hhZh = getTimelineHtml(127.49, 50.25, '黑河', 'zh');
+  assert(
+    hhZh.some((t) => t.includes('西汉') && t.includes('域外 / 未设郡县') && !t.includes('古海岸线外')),
+    `Expected inland Heihe in Western Han NOT to trigger coastal_unaccreted, got ${JSON.stringify(hhZh.slice(0, 4))}`
+  );
+  const fsZh = getTimelineHtml(124.85, 41.72, '抚顺', 'zh');
+  assert(
+    fsZh.some((t) => t.includes('唐') && t.includes('域外 / 未设郡县') && !t.includes('古海岸线外')),
+    `Expected inland Fushun in Tang NOT to trigger coastal_unaccreted, got ${JSON.stringify(fsZh.slice(0, 4))}`
+  );
+  const twZh = getTimelineHtml(121.56, 25.03, '台北', 'zh');
+  assert(
+    !twZh.some((t) => t.includes('古海岸线外')),
+    `Expected Taiwan NOT to trigger coastal_unaccreted, got ${JSON.stringify(twZh.slice(0, 4))}`
+  );
   ctrl.locale = prevLocaleGen;
   ctrl._id = prevIdForGen;
   sandbox.document = prevDoc;
@@ -381,6 +543,32 @@ async function runTraceGenealogySuite(ctx) {
     rocDyn && rocDyn.settlements.length >= 180 && prcDyn && prcDyn.settlements.length >= 185,
     `Expected ROC (>=180) and PRC (>=185) to include deduplicated modern cities, got ROC=${rocDyn && rocDyn.settlements.length}, PRC=${prcDyn && prcDyn.settlements.length}`
   );
+  // 23b-roc. Guard against post-1949 anachronisms, missing Taiwan retrocession appear=1945, and lost historical ROC names
+  {
+    const cc = rocDyn.settlements.find((s) => s.ancient === '长春');
+    assert(
+      cc && Array.isArray(cc.eraNames) && cc.eraNames.some((en) => en.from === 1932 && en.until === 1945 && en.zh === '新京'),
+      `ROC must include 长春 with eraNames mapping 1932–1945 to 新京, got ${JSON.stringify(cc)}`
+    );
+    for (const [anc, mod] of [
+      ['归绥', '呼和浩特'],
+      ['安东', '丹东'],
+      ['康定', '甘孜'],
+    ]) {
+      const hit = rocDyn.settlements.find((s) => s.ancient === anc && s.modern === mod);
+      assert(hit, `ROC must use historical name ${anc} (modern=${mod})`);
+    }
+    for (const twCity of ['台北', '台南', '高雄', '台中', '新竹', '基隆', '嘉义', '花莲', '台东']) {
+      const hit = rocDyn.settlements.find((s) => s.ancient === twCity);
+      assert(hit && hit.appear === 1945, `ROC Taiwan city ${twCity} must set appear=1945, got ${JSON.stringify(hit)}`);
+    }
+    for (const prcOnly of ['三沙', '大庆', '攀枝花', '克拉玛依', '鄂尔多斯', '张家界', '东营', '西双版纳']) {
+      assert(
+        !rocDyn.settlements.some((s) => s.ancient === prcOnly),
+        `ROC must not contain post-1949 city name "${prcOnly}"`
+      );
+    }
+  }
   for (const modCity of ['淮安', '温州', '嘉兴', '金华', '衢州', '丽水', '亳州', '阜阳', '连云港', '南通', '盐城', '无锡', '宜宾', '乐山', '泸州', '达州', '抚州', '宜春', '莆田', '随州', '邵阳', '郴州', '韶关', '肇庆', '梧州', '崇左', '三亚', '平凉', '庆阳', '保山', '山南', '阿里', '潍坊', '黄山', '南充', '西昌', '马鞍山', '运城', '绵阳', '酒泉', '抚顺', '牡丹江', '济宁', '怀化', '北海', '锡林郭勒', '忻州', '吴忠', '通化', '湛江', '茂名', '红河', '张家口', '葫芦岛', '日喀则', '江门', '赤峰', '定西', '海东', '淮南', '驻马店', '南平', '宝鸡', '周口', '烟台', '龙岩', '三明']) {
     assert(
       prcDyn.settlements.some((s) => s.modern === modCity && s.ancient === modCity) &&
@@ -588,7 +776,7 @@ async function runTraceGenealogySuite(ctx) {
   assert.strictEqual(mockSearchInp.value, '', '_clearQuickSearchInput() must clear #inp-map-search value');
   ctrl._id = origId23e;
 
-  // 23f. Verify Dali (大理, 937–1253 CE), Nanzhao (南诏, 649–936 CE), and unified Tubo (吐蕃, 618–877 CE) vs fragmented Tibetan polities (吐蕃诸部, 880–1246 CE)
+  // 23f. Verify Dali (大理, 937–1253 CE), Nanzhao (南诏, 649–936 CE), and unified Tubo (吐蕃, 618–847 CE) vs fragmented Tibetan polities (吐蕃诸部, 848–1246 CE)
   if (!FAST_MODE) {
   const daliSnapKeys = [
     's_wudai_c0',
@@ -610,6 +798,9 @@ async function runTraceGenealogySuite(ctx) {
     's_beisong_b2',
     's_beisong_c',
     's_beisong_d',
+    's_nansong_1127',
+    's_nansong_1130',
+    's_nansong_1134',
     's_nansong_a0',
     's_nansong_a',
     's_nansong_b0',
@@ -665,7 +856,7 @@ async function runTraceGenealogySuite(ctx) {
     for (const sk of ['s_tang_a4', 's_tang_a', 's_tang_wz1']) {
       assert(pointInShape(...kucha, pol(sk, '安西都护府').shape), `${sk}: 龟兹 must be inside 安西都护府`);
     }
-    for (const [sk, title] of [['s_tang_a4b', '安西都护府（西州）'], ['s_tang_a6', '安西都护府（西州）'], ['s_tang_a7', '安西都护府'], ['s_tang_wz0', '安西都护府']]) {
+    for (const [sk, title] of [['s_tang_a4b', '安西都护府'], ['s_tang_a6', '安西都护府'], ['s_tang_a7', '安西都护府'], ['s_tang_wz0', '安西都护府']]) {
       const lostAnxi = pol(sk, title);
       assert(lostAnxi && pointInShape(...xizhou, lostAnxi.shape), `${sk}: 西州 must be inside ${title}`);
       assert(pointInShape(88.17, 39.02, lostAnxi.shape), `${sk}: 石城镇 (under 沙州 from 675) must stay inside ${title}`);
@@ -674,8 +865,8 @@ async function runTraceGenealogySuite(ctx) {
         assert(pointInShape(...pt, pol(sk, '吐蕃').shape), `${sk}: ${pt} (a Four Garrisons town) must be inside 吐蕃`);
       }
     }
-    const anxi = pol('s_tang_b1', '安西都护府（孤悬坚守）').shape;
-    const beiting = pol('s_tang_b1', '北庭都护府（孤悬坚守）').shape;
+    const anxi = pol('s_tang_b1', '安西都护府').shape;
+    const beiting = pol('s_tang_b1', '北庭都护府').shape;
     for (const [name, pt] of [['龟兹', [82.96, 41.72]], ['于阗', [79.93, 37.11]], ['疏勒', [75.99, 39.47]], ['西州', [89.18, 42.95]]]) {
       assert(pointInShape(...pt, anxi), `s_tang_b1: ${name} must be inside 安西都护府`);
     }
@@ -738,12 +929,12 @@ async function runTraceGenealogySuite(ctx) {
       assert.strictEqual(ownerAt(sk, TENGCHONG), main, `${sk}: 腾冲 must belong to ${main}`);
     }
   }
-  const unifiedTuboSnapKeys = tangSnapKeys.filter((k) => k !== 's_tang_d1' && k !== 's_tang_d2');
+  const unifiedTuboSnapKeys = tangSnapKeys.filter((k) => k !== 's_tang_c' && k !== 's_tang_d1' && k !== 's_tang_d2');
   for (const sk of unifiedTuboSnapKeys) {
     const tuboPol = (snapshots[sk].polities || []).find((p) => p.title === '吐蕃');
     assert(
       tuboPol && tuboPol.role === 'rival' && tuboPol.tint === '#a8583b',
-      `${sk} must model unified 吐蕃 (618–877 CE) as role="rival" with tint="#a8583b"`
+      `${sk} must model unified 吐蕃 (618–847 CE) as role="rival" with tint="#a8583b"`
     );
     assert(
       pointInShape(91.111, 29.651, tuboPol.shape),
@@ -751,6 +942,7 @@ async function runTraceGenealogySuite(ctx) {
     );
   }
   const fragmentedTuboSnapKeys = [
+    's_tang_c',
     's_tang_d1',
     's_tang_d2',
     's_wudai_a',
@@ -763,7 +955,7 @@ async function runTraceGenealogySuite(ctx) {
     const fragPol = (snapshots[sk].polities || []).find((p) => p.title === '吐蕃诸部');
     assert(
       fragPol && fragPol.role === 'neighbor' && !fragPol.tint,
-      `${sk} must model post-877 fragmented Tibet as uncolored 吐蕃诸部 (role="neighbor", tint=null)`
+      `${sk} must model post-847 fragmented Tibet as uncolored 吐蕃诸部 (role="neighbor", tint=null)`
     );
   }
   // 南诏 exists from 738 (before that: 六诏 plus 唐 羁縻 in 滇东; 618–621 爨 · 六诏).
@@ -938,7 +1130,7 @@ async function runTraceGenealogySuite(ctx) {
     '印度',
     '不丹',
     '尼泊尔',
-    '克什米尔 · 拉达克',
+    '克什米尔、拉达克',
     '莫卧儿帝国',
     '锡克（拉合尔）',
     '阿富汗',
@@ -984,7 +1176,7 @@ async function runTraceGenealogySuite(ctx) {
     's_sui_a2 (587–589 CE) must merge Jiangling ([112.241, 30.331]) into 隋 after Emperor Wen abolishes Western Liang'
   );
 
-  // 23i. Verify Ming Hexi Corridor (Jiayuguan & Xining) and contiguous Seven Guards West of Jiayuguan (哈密卫（关西七卫）)
+  // 23i. Verify Ming Hexi Corridor (Jiayuguan & Xining) and contiguous Seven Guards West of Jiayuguan (哈密卫)
   for (const sk of ['s_ming_a0', 's_ming_a', 's_ming_a2', 's_ming_b', 's_ming_c']) {
     const mingPol = (snapshots[sk].polities || []).find((p) => p.title === '明');
     assert(
@@ -1002,8 +1194,8 @@ async function runTraceGenealogySuite(ctx) {
   }
   for (const sk of ['s_ming_a', 's_ming_a2']) {
     const mingPol = (snapshots[sk].polities || []).find((p) => p.title === '明');
-    const hamiPol = (snapshots[sk].polities || []).find((p) => p.title === '哈密卫（关西七卫）');
-    const mongolPol = (snapshots[sk].polities || []).find((p) => p.title === '蒙古诸部 · 东察合台');
+    const hamiPol = (snapshots[sk].polities || []).find((p) => p.title === '哈密卫');
+    const mongolPol = (snapshots[sk].polities || []).find((p) => p.title === '蒙古诸部、东察合台');
     assert(
       hamiPol &&
         hamiPol.role === 'protectorate' &&
@@ -1011,7 +1203,7 @@ async function runTraceGenealogySuite(ctx) {
         pointInShape(93.86, 40.35, hamiPol.shape) &&
         pointInShape(94.06, 39.93, hamiPol.shape) &&
         pointInShape(95.45, 40.0, hamiPol.shape),
-      `${sk}: 哈密卫（关西七卫） must contain Hami ([93.511, 42.821]), Yumen Pass ([93.86, 40.35]), Yangguan ([94.06, 39.93]), and Handong ([95.45, 40.0])`
+      `${sk}: 哈密卫 must contain Hami ([93.511, 42.821]), Yumen Pass ([93.86, 40.35]), Yangguan ([94.06, 39.93]), and Handong ([95.45, 40.0])`
     );
     const mingVertSet = new Set(
       mingPol.shape.coordinates[0][0].map((pt) => `${pt[0].toFixed(2)},${pt[1].toFixed(2)}`)
@@ -1021,11 +1213,11 @@ async function runTraceGenealogySuite(ctx) {
     );
     assert(
       sharedWithMing.length >= 8,
-      `${sk}: 哈密卫（关西七卫） must share at least 8 contiguous boundary vertices with 明 at Jiayuguan, found ${sharedWithMing.length}`
+      `${sk}: 哈密卫 must share at least 8 contiguous boundary vertices with 明 at Jiayuguan, found ${sharedWithMing.length}`
     );
     assert(
       mongolPol && !pointInShape(93.511, 42.821, mongolPol.shape),
-      `${sk}: 蒙古诸部 · 东察合台 must not overlap Hami ([93.511, 42.821])`
+      `${sk}: 蒙古诸部、东察合台 must not overlap Hami ([93.511, 42.821])`
     );
   }
 
@@ -1060,12 +1252,21 @@ async function runTraceGenealogySuite(ctx) {
       snapshots.s_zhanguo_b1.polities.some((p) => p.title === '中山'),
     's_zhanguo_b1 (-306..-301 BCE) must annex 越 into 楚 while keeping 宋 and 中山 independent'
   );
-  assert.strictEqual(ctrl._resolveSnapKey(zgDynRef, -296), 's_zhanguo_b2', 'zhanguo at -296 BCE must resolve to s_zhanguo_b2');
+  assert.strictEqual(ctrl._resolveSnapKey(zgDynRef, -296), 's_zhanguo_b2a', 'zhanguo at -296 BCE must resolve to s_zhanguo_b2a');
+  assert.strictEqual(ctrl._resolveSnapKey(zgDynRef, -287), 's_zhanguo_b2a', 'zhanguo at -287 BCE must resolve to s_zhanguo_b2a');
+  assert(
+    !snapshots.s_zhanguo_b2a.polities.some((p) => p.title === '中山') &&
+      snapshots.s_zhanguo_b2a.polities.some((p) => p.title === '宋') &&
+      pointInShape(115.65, 34.42, snapshots.s_zhanguo_b2a.polities.find((p) => p.title === '宋').shape) &&
+      pointInShape(112.201, 30.351, snapshots.s_zhanguo_b2a.polities.find((p) => p.title === '楚').shape),
+    's_zhanguo_b2a (-296..-287 BCE) must annex 中山 into 赵 while keeping 宋 (with Shangqiu) independent and Yingdu inside 楚'
+  );
+  assert.strictEqual(ctrl._resolveSnapKey(zgDynRef, -286), 's_zhanguo_b2', 'zhanguo at -286 BCE must resolve to s_zhanguo_b2');
   assert(
     !snapshots.s_zhanguo_b2.polities.some((p) => p.title === '中山') &&
       !snapshots.s_zhanguo_b2.polities.some((p) => p.title === '宋') &&
       pointInShape(112.201, 30.351, snapshots.s_zhanguo_b2.polities.find((p) => p.title === '楚').shape),
-    's_zhanguo_b2 (-296..-279 BCE) must annex 中山 into 赵 and partition 宋 while keeping Yingdu ([112.201, 30.351]) inside 楚 prior to -278 BCE'
+    's_zhanguo_b2 (-286..-279 BCE) must annex 中山 into 赵 and partition 宋 while keeping Yingdu ([112.201, 30.351]) inside 楚 prior to -278 BCE'
   );
   }
 
@@ -1216,7 +1417,7 @@ async function runTraceGenealogySuite(ctx) {
     ['nansong', ['汀州', '南剑州'], ['汀州（龙岩）', '南剑州（尤溪）']],
     ['yuan', ['汀州路', '延平路'], ['汀州路（龙岩）']],
     ['ming', ['汀州府', '延平府'], ['汀州府（龙岩）', '沙县（永安）']],
-    ['qing', ['延平府', '龙岩州'], ['永安（沙县）']],
+    ['qing', ['延平府', '龙岩州', '汀州府'], ['永安（沙县）']],
   ]) {
     const names = new Set((dynasties.find((d) => d.key === dKey).settlements || []).map((s) => s.ancient));
     for (const ep of expectedPrefs) {
@@ -1264,14 +1465,17 @@ async function runTraceGenealogySuite(ctx) {
     assert(fs.existsSync(path.join(ROOT, zhAsset)), `Missing preview asset file ${zhAsset}`);
   }
 
-  // 23p. Verify Republic of China Warlord Era (1916–1928) multi-faction snapshots (s_roc_a0, s_roc_w1..w4, s_roc_a)
+  // 23p. Verify Republic of China Warlord Era (1916–1928) & post-WWII snapshots (s_roc_a0, s_roc_w1..w4, s_roc_c, s_roc_d)
   for (const [rk, expectedTitles] of [
-    ['s_roc_a0', ['中华民国', '外蒙古（自治/苏控）']],
-    ['s_roc_w1', ['北洋政府 · 皖系（段祺瑞）', '直系（冯国璋 · 曹锟）', '奉系（张作霖）', '护法军政府 · 西南各系', '晋系（阎锡山）', '西北诸马', '新疆（杨增新）']],
-    ['s_roc_w2', ['北洋政府 · 直系（曹锟 · 吴佩孚）', '奉系（张作霖）', '皖系（卢永祥）', '广州政府（孙中山）', '西南川滇黔桂各系', '晋系（阎锡山）', '西北诸马', '新疆（杨增新）']],
-    ['s_roc_w3', ['北洋政府 · 奉系（张作霖）', '五省联军（孙传芳）', '直系（吴佩孚）', '西北国民军（冯玉祥）', '广州国民政府', '川滇黔军阀（刘湘 · 唐继尧）', '晋系（阎锡山）', '新疆（杨增新）']],
-    ['s_roc_w3b', ['北洋政府 · 奉系（张作霖）', '国民政府', '五省联军（孙传芳）', '直系（吴佩孚）', '西北国民军（冯玉祥）', '川滇黔军阀（刘湘 · 唐继尧）', '晋系（阎锡山）', '新疆（杨增新）']],
+    ['s_roc_a0', ['中华民国', '外蒙古（自治）']],
+    ['s_roc_w1', ['北洋政府 · 皖系（段祺瑞）', '直系（冯国璋 · 曹锟）', '奉系（张作霖）', '护法军政府 · 西南各系', '晋系（阎锡山）', '西北诸马', '新疆（杨增新）', '西藏地方', '外蒙古（自治）']],
+    ['s_roc_w2', ['北洋政府 · 直系（曹锟、吴佩孚）', '奉系（张作霖）', '皖系（卢永祥）', '广州政府（孙中山）', '西南川滇黔桂各系', '晋系（阎锡山）', '西北诸马', '新疆（杨增新）', '西藏地方', '外蒙古（自治）']],
+    ['s_roc_w3', ['北洋政府 · 奉系（张作霖）', '五省联军（孙传芳）', '直系（吴佩孚）', '西北国民军（冯玉祥）', '广州国民政府', '川滇黔军阀（刘湘、唐继尧）', '晋系（阎锡山）', '新疆（杨增新）', '西藏地方', '外蒙古（自治 · 苏控）']],
+    ['s_roc_w3b', ['北洋政府 · 奉系（张作霖）', '国民政府', '五省联军（孙传芳）', '直系（吴佩孚）', '西北国民军（冯玉祥）', '川滇黔军阀（刘湘、唐继尧）', '晋系（阎锡山）', '新疆（杨增新）', '西藏地方', '外蒙古（自治 · 苏控）']],
     ['s_roc_w4', ['国民政府', '安国军政府 · 奉系（张作霖）', '新疆（杨增新）']],
+    ['s_roc_c', ['中华民国', '日本', '朝鲜半岛']],
+    ['s_roc_d', ['中华民国', '解放区', '日本', '朝鲜半岛']],
+    ['s_roc_1948', ['中华民国', '解放区', '日本', '朝鲜半岛']],
   ]) {
     const rs = snapshots[rk];
     assert(rs, `Missing ROC warlord snapshot ${rk}`);
@@ -1279,6 +1483,10 @@ async function runTraceGenealogySuite(ctx) {
     for (const et of expectedTitles) {
       assert(titles.has(et), `${rk} must include warlord polity "${et}"`);
     }
+  }
+  for (const preSovietKey of ['s_roc_a0', 's_roc_w1', 's_roc_w2']) {
+    const titles = new Set((snapshots[preSovietKey].polities || []).map((p) => p.title));
+    assert(!titles.has('外蒙古（自治 · 苏控）'), `${preSovietKey} (pre-1924) must not label Outer Mongolia as 苏控`);
   }
 
   // 23q. Mobile viewport UX & geometry guards (iPhone 13 Pro 390x664 portrait Person Chronicle + Cartographic Hairlines + Custom Route)
@@ -1399,6 +1607,223 @@ async function runTraceGenealogySuite(ctx) {
       !/展阅行迹|View Route/.test(appCode),
       'Legacy 展阅行迹 / View Route buttons must not exist in js/app.js'
     );
+  }
+
+  // 23q2. Sandtable P0 UX: animated draw-in, solid advance vs dashed retreat, labelPos + arrow avoidance, mobile slim dots (no Prev button)
+  {
+    assert(
+      styleCss.includes('@keyframes journeyDrawIn') &&
+        styleCss.includes('stroke-dasharray: none;') &&
+        styleCss.includes('.journey-track-focus.is-retreat {') &&
+        styleCss.includes('.journey-dir-mark.is-retreat .journey-chevron {') &&
+        styleCss.includes('prefers-reduced-motion: reduce') &&
+        styleCss.includes('#genealogy-card.is-person-step:not(.is-sheet-expanded)') &&
+        styleCss.includes('.person-step-dots'),
+      'style.css must define draw-in animation settling to stroke-dasharray: none, dashed retreat styling, reduced-motion guard, and mobile step-dot slimming'
+    );
+    const prevSvgNode = ctrl._svgNode;
+    const prevGrpJourney = ctrl.grpJourney;
+    const prevTypo = ctrl._rescaleSvgTypography;
+    const prevId = ctrl._id;
+    const prevSvg = ctrl.svg;
+    const prevRect = ctrl._cameraViewportRect;
+    const recordedSvg = [];
+    const makeMockEl = () => ({
+      attrs: {},
+      classList: {
+        _set: new Set(),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        toggle(c, f) { if (f === undefined ? !this._set.has(c) : f) this._set.add(c); else this._set.delete(c); },
+        contains(c) { return this._set.has(c); },
+      },
+      style: {
+        setProperty(k, v) { this[k] = v; },
+      },
+      dataset: {},
+      innerHTML: '',
+      children: [],
+      textContent: '',
+      appendChild(ch) { this.children.push(ch); },
+      querySelector(sel) {
+        const cls = sel.startsWith('.') ? sel.slice(1) : sel;
+        for (const c of this.children) {
+          if (c.attrs && String(c.attrs.class || '').split(/\s+/).includes(cls)) return c;
+          const hit = c.querySelector(sel);
+          if (hit) return hit;
+        }
+        return null;
+      },
+      querySelectorAll(sel) {
+        const cls = sel.startsWith('.') ? sel.slice(1) : sel;
+        const out = [];
+        for (const c of this.children) {
+          if (c.attrs && String(c.attrs.class || '').split(/\s+/).includes(cls)) out.push(c);
+          out.push(...c.querySelectorAll(sel));
+        }
+        return out;
+      },
+      setAttribute(k, v) { this.attrs[k] = v; },
+      getAttribute(k) { return this.attrs[k]; },
+      addEventListener() {},
+    });
+    const mockFoot = makeMockEl();
+    try {
+      ctrl.grpJourney = makeMockEl();
+      ctrl._rescaleSvgTypography = () => {};
+      ctrl._svgNode = (tag, attrs = {}, parent = null) => {
+        const node = makeMockEl();
+        node.tag = tag;
+        node.attrs = { ...attrs };
+        for (const [k, v] of Object.entries(attrs)) {
+          if (k === 'class') {
+            String(v).split(/\s+/).filter(Boolean).forEach((c) => node.classList.add(c));
+          } else if (k.startsWith('data-')) {
+            const camel = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+            node.dataset[camel] = String(v);
+          }
+        }
+        if (parent && typeof parent.appendChild === 'function') parent.appendChild(node);
+        recordedSvg.push(node);
+        return node;
+      };
+      ctrl._id = (id) => (id === 'genealogy-foot' ? mockFoot : prevId ? prevId.call(ctrl, id) : null);
+
+      assert(ctrl.openPersonChronicle('chibi', 5), 'Must open chibi Stop 5 (Huarong)');
+      const retreatPaths = recordedSvg.filter(
+        (n) => n.tag === 'path' && String(n.attrs.class || '').includes('journey-track-focus') && String(n.attrs.class || '').includes('is-retreat')
+      );
+      const advancePaths = recordedSvg.filter(
+        (n) => n.tag === 'path' && String(n.attrs.class || '').includes('journey-track-focus') && !String(n.attrs.class || '').includes('is-retreat')
+      );
+      const retreatMarks = recordedSvg.filter(
+        (n) => n.tag === 'g' && String(n.attrs.class || '').includes('journey-dir-mark') && String(n.attrs.class || '').includes('is-retreat')
+      );
+      assert(
+        retreatPaths.length === 1 && !retreatPaths[0].attrs.pathLength,
+        'Chibi Stop 5 Cao Cao retreat vector must render as .journey-track-focus.is-retreat without normalized pathLength'
+      );
+      assert(
+        advancePaths.length === 1 &&
+          !advancePaths[0].attrs.pathLength &&
+          Number(advancePaths[0].style['--draw-len']) >= 120,
+        'Chibi Stop 5 Sun-Liu pursuit prong must render as solid .journey-track-focus with pixel --draw-len >= 120 and no pathLength'
+      );
+      assert(retreatMarks.length === 1, 'Chibi Stop 5 retreat vector must attach .is-retreat to its direction mark');
+
+      assert(
+        mockFoot.innerHTML.includes('id="act-person-play"') &&
+          mockFoot.innerHTML.includes('id="act-person-next"') &&
+          !mockFoot.innerHTML.includes('上一站') &&
+          !mockFoot.innerHTML.includes('Previous'),
+        'Person footer must keep only Autoplay and Next without adding a Previous button'
+      );
+
+      recordedSvg.length = 0;
+      ctrl.selectPersonEvent(7, false);
+      const changshaPin = recordedSvg.find(
+        (n) => n.tag === 'g' && n.attrs['data-stop-idx'] === '7' && String(n.attrs.class || '').includes('is-current')
+      );
+      assert(
+        changshaPin &&
+          changshaPin.dataset.labelPos === 'bottom' &&
+          changshaPin.dataset.inDx !== undefined &&
+          changshaPin.dataset.inDy !== undefined,
+        'Chibi Stop 7 (Changsha) pin must carry data-label-pos="bottom" and incoming vector delta attributes'
+      );
+      ctrl._rescaleSvgTypography = prevTypo;
+      ctrl.svg = { getBoundingClientRect: () => ({ width: 1440, height: 900 }) };
+      ctrl._cameraViewportRect = null;
+      ctrl._rescaleActivePersonPins(1440, 0.7);
+      const changshaLbl = changshaPin.querySelector('.jn-label');
+      assert.strictEqual(
+        changshaLbl && changshaLbl.dataset && changshaLbl.dataset.slotIdx,
+        '1',
+        'Chibi Stop 7 (Changsha) label must resolve to bottom slot (slotIdx="1") away from incoming arrow'
+      );
+
+      recordedSvg.length = 0;
+      ctrl._rescaleSvgTypography = () => {};
+      ctrl.selectPersonEvent(3, false);
+      const xiakouPin = recordedSvg.find(
+        (n) => n.tag === 'g' && n.attrs['data-stop-idx'] === '3' && String(n.attrs.class || '').includes('is-current')
+      );
+      assert(
+        xiakouPin && Number(xiakouPin.dataset.inDy) < 0,
+        'Chibi Stop 3 (Xiakou) converging vector sum must point north (inDy < 0) away from both incoming arrows'
+      );
+      ctrl._rescaleSvgTypography = prevTypo;
+      ctrl._rescaleActivePersonPins(1440, 0.7);
+      const xiakouLbl = xiakouPin.querySelector('.jn-label');
+      assert.strictEqual(
+        xiakouLbl && xiakouLbl.dataset && xiakouLbl.dataset.slotIdx,
+        '0',
+        'Chibi Stop 3 (Xiakou) label must resolve to top slot (slotIdx="0") clear of both prongs'
+      );
+
+      const mockDotsEl = makeMockEl();
+      ctrl._id = (id) => (id === 'person-step-dots' ? mockDotsEl : prevId ? prevId.call(ctrl, id) : null);
+      ctrl._renderPersonStepDots(new Array(18).fill({ siteZh: '许昌', campColor: '#2b5b84' }), 3, false);
+      assert(
+        mockDotsEl.innerHTML.includes('class="psd-track"') && mockDotsEl.innerHTML.includes('4 / 18'),
+        '>15-stop figures must render a slim .psd-track progress bar with step counter on mobile'
+      );
+
+      // 23q3. Xuan-paper camp separator (no ⚔) and multi-storyline retreat vectors
+      const atlasPersonSrc = fs.readFileSync(path.join(ROOT, 'js', 'atlas_person.js'), 'utf8');
+      assert(!atlasPersonSrc.includes('⚔'), 'atlas_person.js must not contain crossed-swords emoji ⚔');
+      const mockLoreEl = makeMockEl();
+      ctrl._id = (id) =>
+        id === 'genealogy-foot'
+          ? mockFoot
+          : id === 'genealogy-lore'
+            ? mockLoreEl
+            : prevId
+              ? prevId.call(ctrl, id)
+              : null;
+      ctrl._rescaleSvgTypography = () => {};
+      assert(ctrl.openPersonChronicle('chibi', 4), 'Must open chibi Stop 4 (Red Cliffs)');
+      assert(
+        !mockLoreEl.innerHTML.includes('⚔') && mockLoreEl.innerHTML.includes('<span class="story-camp-vs">对</span>'),
+        'Camp legend separator must render restrained "对" instead of ⚔ in Chinese'
+      );
+      recordedSvg.length = 0;
+      assert(ctrl.openPersonChronicle('jingkang', 5), 'Must open jingkang Stop 5 (Huangtiandang)');
+      const jingkangRetreatPaths = recordedSvg.filter(
+        (n) => n.tag === 'path' && String(n.attrs.class || '').includes('journey-track-focus') && String(n.attrs.class || '').includes('is-retreat')
+      );
+      const jingkangAdvancePaths = recordedSvg.filter(
+        (n) => n.tag === 'path' && String(n.attrs.class || '').includes('journey-track-focus') && !String(n.attrs.class || '').includes('is-retreat')
+      );
+      assert(
+        jingkangRetreatPaths.length === 1 && jingkangAdvancePaths.length === 1,
+        'Jingkang Stop 5 (Huangtiandang) must render 1 dashed Jin retreat prong and 1 solid Song advance arc'
+      );
+      recordedSvg.length = 0;
+      assert(ctrl.openPersonChronicle('anshi', 5), 'Must open anshi Stop 5 (Lingwu)');
+      assert(
+        recordedSvg.some(
+          (n) => n.tag === 'path' && String(n.attrs.class || '').includes('journey-track-focus') && String(n.attrs.class || '').includes('is-retreat')
+        ),
+        'Anshi Stop 5 (Lingwu) must render a dashed retreat vector'
+      );
+      recordedSvg.length = 0;
+      assert(ctrl.openPersonChronicle('chuhan', 2), 'Must open chuhan Stop 2 (Nanzheng)');
+      assert(
+        recordedSvg.some(
+          (n) => n.tag === 'path' && String(n.attrs.class || '').includes('journey-track-focus') && String(n.attrs.class || '').includes('is-retreat')
+        ),
+        'Chuhan Stop 2 (Nanzheng) must render a dashed retreat vector'
+      );
+      ctrl.closeGenealogyCard();
+    } finally {
+      ctrl._svgNode = prevSvgNode;
+      ctrl.grpJourney = prevGrpJourney;
+      ctrl._rescaleSvgTypography = prevTypo;
+      ctrl._id = prevId;
+      ctrl.svg = prevSvg;
+      ctrl._cameraViewportRect = prevRect;
+    }
   }
 
   // 23r. Person Chronicle Search (点人溯事) Dataset, Bilingual Parity, Dedup & Round-Trip Guard
@@ -1538,7 +1963,7 @@ async function runTraceGenealogySuite(ctx) {
       gaoEvs.length === 6 &&
         gao534 &&
         gao534.siteZh === '邺' &&
-        Math.hypot(gao534.coord[0] - 114.391, gao534.coord[1] - 36.101) < 0.05,
+        Math.hypot(gao534.coord[0] - 114.351, gao534.coord[1] - 36.321) < 0.05,
       `Expected Gao Huan to collect 6 events with 534 CE split to Ye (邺), got ${JSON.stringify(gao534 && { siteZh: gao534.siteZh, coord: gao534.coord })}`
     );
     const ywtEvs = ctrl._collectPersonEvents(ywtProfile);
@@ -1637,7 +2062,9 @@ async function runTraceGenealogySuite(ctx) {
       const el = {
         textContent: '',
         dataset: {},
-        style: {},
+        style: {
+        setProperty(k, v) { this[k] = v; },
+      },
         scrollTop: 0,
         scrollHeight: 0,
         clientHeight: 400,
@@ -1754,7 +2181,7 @@ async function runTraceGenealogySuite(ctx) {
       ['beisong', 1121, '方腊'],
       ['nansong', 1207, '开禧北伐'],
       ['nansong', 1247, '凉州会盟'],
-      ['yuan', 1368, '大都'],
+      ['ming', 1368, '大都'],
       ['ming', 1393, '蓝玉案'],
       ['ming', 1402, '靖难'],
       ['ming', 1626, '宁远大捷'],
@@ -1840,12 +2267,12 @@ async function runTraceGenealogySuite(ctx) {
     ctrl.locale = 'zh';
 
     const heroSpecs = [
-      ['huoqubing', [-123, -121, -121, -119, -117], 'Huo Qubing'],
+      ['huoqubing', [-123, -123, -121, -121, -121, -121, -119, -117], 'Huo Qubing'],
       ['simayi', [208, 228, 234, 238, 241, 249], 'Sima Yi'],
       ['yuefei', [1122, 1130, 1133, 1134, 1134, 1136, 1140, 1142], 'Yue'],
       ['xinqiji', [1161, 1162, 1180, 1188, 1196, 1205], 'Xin Qiji'],
-      ['wentianxiang', [1256, 1275, 1276, 1276, 1279, 1283], 'Wen Tianxiang'],
-      ['zuozongtang', [1852, 1864, 1866, 1873, 1876, 1878, 1880, 1885], 'Zuo Zongtang'],
+      ['wentianxiang', [1256, 1275, 1276, 1276, 1278, 1279, 1283], 'Wen Tianxiang'],
+      ['zuozongtang', [1852, 1864, 1866, 1872, 1873, 1876, 1878, 1880, 1885], 'Zuo Zongtang'],
     ];
     for (const [pKey, expYears, enName] of heroSpecs) {
       const prof = loreData.PERSON_PROFILES.find((p) => p.key === pKey);
@@ -1879,6 +2306,1227 @@ async function runTraceGenealogySuite(ctx) {
         `Shangqiu (${dynKey}) must retain its 南京应天府 event`
       );
     }
+
+    // 37. Jiangnan / Shanghai historical prefecture & region chronology
+    const jnCases = [
+      [{ lng: 121.23, lat: 31.03, year: 100 }, '扬州(刺史部)', '会稽郡'],
+      [{ lng: 121.23, lat: 31.03, year: 150 }, '扬州(刺史部)', '吴郡'],
+      [{ lng: 121.23, lat: 31.03, year: 214 }, null, '吴郡'],
+      [{ lng: 121.47, lat: 31.23, year: 383 }, '扬州', '吴郡'],
+      [{ lng: 120.62, lat: 31.30, year: 383 }, '扬州', '吴郡'],
+      [{ lng: 121.47, lat: 31.23, year: 500 }, '扬州', '吴郡'],
+      [{ lng: 120.62, lat: 31.30, year: 500 }, '扬州', '吴郡'],
+      [{ lng: 120.75, lat: 30.75, year: 560 }, '扬州', '吴郡'],
+      [{ lng: 119.451, lat: 32.18, year: 383 }, '南徐州(侨州)', '南东海郡(侨郡)'],
+      [{ lng: 121.47, lat: 31.23, year: 920 }, '两浙(政区)', '苏州'],
+      [{ lng: 121.47, lat: 31.23, year: 950 }, '两浙(政区)', '秀州'],
+      [{ lng: 121.47, lat: 31.23, year: 1135 }, '两浙路', '秀州'],
+      [{ lng: 121.47, lat: 31.23, year: 1200 }, '两浙路', '嘉兴府'],
+    ];
+    for (const [opts, expReg, expPref] of jnCases) {
+      const info = ctrl.inspect(opts);
+      assert(
+        info && (!expReg || info.regions.includes(expReg)) && info.prefectures.includes(expPref),
+        `Expected (${opts.lng}, ${opts.lat}, ${opts.year}) to resolve to ${expReg} / ${expPref}, got regs=${JSON.stringify(info && info.regions)} prefs=${JSON.stringify(info && info.prefectures)}`
+      );
+    }
+    const shLore = (loreData.CITY_LORE || []).find((c) => c.modern === '上海');
+    assert(
+      shLore && shLore.descZh.includes('会稽郡') && shLore.descZh.includes('华亭县') && shLore.descZh.includes('嘉兴府'),
+      'Expected Shanghai CITY_LORE to document Kuaiji Commandery, Huating County, and Jiaxing Fu'
+    );
+
+    // 38. Same-prefecture subordinate county retention & P0/P1 prefecture-level city event coverage
+    const tangD = dynasties.find((d) => d.key === 'tang');
+    const rocD = dynasties.find((d) => d.key === 'roc');
+    const hhCoord = [110.0, 27.55];
+    const hhTangEvs = ctrl._collectPlaceEventsForDynasty(
+      tangD,
+      hhCoord[0],
+      hhCoord[1],
+      ctrl._findNearestSettlement(tangD.settlements, hhCoord[0], hhCoord[1], 170)
+    );
+    const hhRocEvs = ctrl._collectPlaceEventsForDynasty(
+      rocD,
+      hhCoord[0],
+      hhCoord[1],
+      ctrl._findNearestSettlement(rocD.settlements, hhCoord[0], hhCoord[1], 170)
+    );
+    assert(
+      hhTangEvs.some((e) => e.year === 748) && hhRocEvs.some((e) => e.year === 1945),
+      `Expected Huaihua to retain same-prefecture subordinate-county events (748 Longbiao & 1945 Zhijiang), got tang=${JSON.stringify(hhTangEvs.map((e) => e.year))} roc=${JSON.stringify(hhRocEvs.map((e) => e.year))}`
+    );
+    const beisongD = dynasties.find((d) => d.key === 'beisong');
+    const yzBeisongEvs = ctrl._collectPlaceEventsForDynasty(
+      beisongD,
+      119.411,
+      32.391,
+      ctrl._findNearestSettlement(beisongD.settlements, 119.411, 32.391, 170)
+    );
+    assert(
+      !yzBeisongEvs.some((e) => (e.text || '').includes('梦溪笔谈')),
+      'Yangzhou must still exclude neighboring Zhenjiang events after same-prefecture fix'
+    );
+    const prcDyn = dynasties.find((d) => d.key === 'prc');
+    const requiredPrefectures = [
+      '兰州', '临汾', '保定', '合肥', '南宁', '济南', '哈尔滨', '呼和浩特', '岳阳', '南阳',
+      '张家口', '沧州', '唐山', '吉林', '齐齐哈尔', '丹东', '营口', '铁岭', '呼伦贝尔', '鄂尔多斯',
+      '泰州', '宣城', '三明', '萍乡', '鹰潭', '东营',
+      '信阳', '恩施', '湘西', '梅州', '汕尾', '百色',
+      '自贡', '雅安', '甘孜', '巴中', '安顺', '毕节', '黔东南',
+      '丽江', '昭通', '西双版纳', '德宏', '昌都', '海西', '安康',
+      '阿克苏', '巴音郭楞', '塔城', '克拉玛依', '台中',
+    ];
+    for (const cityName of requiredPrefectures) {
+      const s = (prcDyn.settlements || []).find((x) => x.modern === cityName || x.ancient === cityName);
+      assert(s, `Missing PRC settlement for ${cityName}`);
+      let total = 0;
+      for (const d of dynasties) {
+        const near = ctrl._findNearestSettlement(d.settlements, s.coord[0], s.coord[1], 170);
+        total += ctrl._collectPlaceEventsForDynasty(d, s.coord[0], s.coord[1], near).length;
+      }
+      assert(total >= 1, `Expected ${cityName} to match >= 1 historical event, got ${total}`);
+    }
+    for (const loreCity of ['兰州', '临汾', '保定']) {
+      const cl = (loreData.CITY_LORE || []).find((c) => c.modern === loreCity);
+      assert(
+        cl && cl.tagZh && cl.tagEn && cl.descZh && cl.descEn,
+        `Expected complete bilingual CITY_LORE entry for ${loreCity}`
+      );
+    }
+  }
+
+  // Mobile Place Genealogy suspend/restore when opening an event balloon from a genealogy card
+  {
+    const prevInnerWidth = sandbox.window.innerWidth;
+    const prevIdFn = ctrl._id;
+    const prevOpenGenealogy = ctrl._openGenealogy;
+    const hadOwnCloseBalloon = Object.prototype.hasOwnProperty.call(ctrl, 'closeMilestoneBalloon');
+    const prevCloseBalloon = ctrl.closeMilestoneBalloon;
+    const tangD = dynasties.find((d) => d.key === 'tang');
+    const tangMs = tangD && tangD.milestones && tangD.milestones.find((m) => m.year === 755);
+    assert(tangD && tangMs, 'Expected tang:755 milestone for mobile genealogy restore test');
+
+    let cardHidden = false;
+    const mockGenCard = {
+      classList: {
+        add(c) {
+          if (c === 'is-hidden') cardHidden = true;
+        },
+        remove(c) {
+          if (c === 'is-hidden') cardHidden = false;
+        },
+        contains(c) {
+          return c === 'is-hidden' ? cardHidden : false;
+        },
+        toggle() {},
+      },
+    };
+    const mockGenBody = { scrollTop: 0 };
+    const restoredCalls = [];
+    try {
+      delete ctrl.closeMilestoneBalloon;
+      sandbox.window.innerWidth = 375;
+      ctrl._id = (id) => {
+        if (id === 'genealogy-card') return mockGenCard;
+        if (id === 'genealogy-body') return mockGenBody;
+        return prevIdFn.call(ctrl, id);
+      };
+      ctrl.jumpToYear(741);
+      const stubReturnPerson = { labelZh: '杜甫', labelEn: 'Du Fu', profile: { zh: '杜甫', en: 'Du Fu' }, eventIdx: 2 };
+      ctrl.activeTrace = [108.94, 34.27];
+      ctrl.activeTraceLabel = '长安';
+      ctrl.genealogyEventsOnly = true;
+      ctrl.activeReturnPerson = stubReturnPerson;
+      cardHidden = false;
+
+      ctrl._openGenealogy = (lng, lat, label, opts) => {
+        restoredCalls.push({ lng, lat, label, opts });
+        ctrl.activeTrace = [lng, lat];
+        ctrl.activeTraceLabel = label || '';
+        ctrl.genealogyEventsOnly = Boolean(opts && opts.eventsOnly);
+        ctrl.activeReturnPerson = (opts && opts.returnPerson) || null;
+        cardHidden = false;
+        if (opts && typeof opts.restoreScrollTop === 'number') {
+          mockGenBody.scrollTop = opts.restoreScrollTop;
+        }
+      };
+
+      const suspended = {
+        lng: 108.94,
+        lat: 34.27,
+        label: '长安',
+        returnPerson: stubReturnPerson,
+        eventsOnly: true,
+        scrollTop: 215,
+      };
+      ctrl.openMilestoneBalloon(tangD, tangMs, { suspendedGenealogy: suspended });
+      assert.strictEqual(ctrl.activeTrace, null, 'Mobile openMilestoneBalloon should close genealogy card');
+      assert.strictEqual(cardHidden, true, 'Mobile openMilestoneBalloon should hide genealogy card');
+      assert(
+        ctrl._suspendedGenealogy && ctrl._suspendedGenealogy.scrollTop === 215,
+        'Mobile openMilestoneBalloon should preserve suspendedGenealogy state'
+      );
+
+      ctrl.closeMilestoneBalloon({ userDismiss: true });
+      assert.strictEqual(restoredCalls.length, 1, 'User dismissing balloon must restore suspended genealogy card');
+      assert.strictEqual(restoredCalls[0].label, '长安');
+      assert.strictEqual(restoredCalls[0].opts.eventsOnly, true);
+      assert.strictEqual(restoredCalls[0].opts.restoreScrollTop, 215);
+      assert.strictEqual(restoredCalls[0].opts.returnPerson, stubReturnPerson);
+      assert.strictEqual(mockGenBody.scrollTop, 215);
+      assert.strictEqual(ctrl._suspendedGenealogy, null, '_suspendedGenealogy must clear after restore');
+
+      // Non-user close (e.g., timeline scrub or opening another view) must NOT resurrect the card
+      cardHidden = false;
+      ctrl.openMilestoneBalloon(tangD, tangMs, { suspendedGenealogy: suspended });
+      ctrl.closeMilestoneBalloon();
+      assert.strictEqual(restoredCalls.length, 1, 'Non-user closeMilestoneBalloon must not restore genealogy card');
+      assert.strictEqual(ctrl._suspendedGenealogy, null, 'Non-user closeMilestoneBalloon must clear suspended state');
+    } finally {
+      ctrl._id = prevIdFn;
+      ctrl._openGenealogy = prevOpenGenealogy;
+      sandbox.window.innerWidth = prevInnerWidth;
+      ctrl.closeMilestoneBalloon();
+      ctrl.closeGenealogyCard();
+      if (hadOwnCloseBalloon) ctrl.closeMilestoneBalloon = prevCloseBalloon;
+      else delete ctrl.closeMilestoneBalloon;
+    }
+  }
+
+  // Regression tests for Place Genealogy & Person Chronicles fixes (8 bug fixes)
+  {
+    const prevIdFn = ctrl._id;
+    const prevSvg = ctrl.svg;
+    const prevDoc = sandbox.document;
+    const prevSetInterval = sandbox.setInterval;
+    const prevClearInterval = sandbox.clearInterval;
+    const prevOpenGenealogy = ctrl._openGenealogy;
+    const prevOpenPerson = ctrl._openPerson;
+    const prevEnsureFullSnaps = ctrl._ensureFullSnapshots;
+    const prevEnsureLoreDetail = ctrl._ensureLoreDetail;
+    const prevIsLoreDetailLoaded = ctrl._isLoreDetailLoaded;
+    const prevJumpToYear = ctrl.jumpToYear;
+    const prevStopAutoplay = ctrl.stopAutoplay;
+    const prevUpdateAutoplayUi = ctrl._updateAutoplayUi;
+    const prevRenderPins = ctrl._renderPersonPinsOverlay;
+    const prevRenderCard = ctrl._renderPersonChronicleCard;
+    const prevStepPersonEvent = ctrl.stepPersonEvent;
+    const prevGrpJourney = ctrl.grpJourney;
+    const prevGrpGenealogy = ctrl.grpGenealogy;
+
+    try {
+      // 1. Bug 1: dblclick & touch double-tap on .journey-node must not exit Person Chronicle to Place Genealogy
+      {
+        const svgHandlers = {};
+        const stubCache = new Map();
+        const mkStubEl = (id) => {
+          if (stubCache.has(id)) return stubCache.get(id);
+          const el = {
+            id,
+            dataset: {},
+            style: { setProperty() {}, removeProperty() {} },
+            classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+            addEventListener() {},
+            contains: () => false,
+            querySelector: () => null,
+            querySelectorAll: () => [],
+            getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 700, right: 1000, bottom: 700 }),
+            setAttribute() {},
+            removeAttribute() {},
+          };
+          stubCache.set(id, el);
+          return el;
+        };
+        const svgStub = {
+          classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+          addEventListener(type, fn) {
+            svgHandlers[type] = fn;
+          },
+          getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 700 }),
+          setPointerCapture() {},
+          releasePointerCapture() {},
+        };
+        const traceCalls = [];
+        const selectedEvents = [];
+        const journeyPinTarget = {
+          dataset: { stopIdx: '2', peerIdxs: ',0,2,4,' },
+          closest(sel) {
+            return sel === '.journey-node' ? this : null;
+          },
+        };
+        const mapBgTarget = {
+          dataset: {},
+          closest: () => null,
+        };
+        let activeDocTarget = journeyPinTarget;
+        sandbox.document = {
+          elementFromPoint: () => activeDocTarget,
+          elementsFromPoint: () => [activeDocTarget],
+          createElement: () => mkStubEl('dyn'),
+          addEventListener() {},
+          body: mkStubEl('body'),
+        };
+        const bindSandboxCtrl = Object.assign(Object.create(Object.getPrototypeOf(ctrl)), {
+          ...ctrl,
+          svg: svgStub,
+          milestoneBalloon: mkStubEl('milestone-balloon'),
+          hoverTip: mkStubEl('hover-tip'),
+          camera: { x: 0, y: 0, w: 1000, h: 700, zoom: 1 },
+          activePointers: new Map(),
+          activePerson: { profile: { key: 'libai', zh: '李白', en: 'Li Bai' }, events: [{}, {}, {}, {}, {}] },
+          activePersonEventIdx: 0,
+          _id: (id) => mkStubEl(id),
+          _attachQuickSearchListeners: () => {},
+          _bindScrubberDrag: () => {},
+          _bindScrubberNavigator: () => {},
+          _recordGestureClick: () => {},
+          _clearQuickSearchInput: () => {},
+          _syncScrubberUi: () => {},
+          _applyCamera: () => {},
+          _scheduleCameraUpdate: () => {},
+          _cancelCameraAnimation: () => {},
+          _clientToSvgPoint: (x, y) => [x, y],
+          _findNearestTouchNode: () => ({ settlementEl: null, milestoneEl: null }),
+          _findNearestPersonPin: () => (activeDocTarget === journeyPinTarget ? journeyPinTarget : null),
+          selectPersonEvent: (idx) => {
+            bindSandboxCtrl.activePersonEventIdx = idx;
+            selectedEvents.push(idx);
+          },
+          _openGenealogy: (lng, lat) => traceCalls.push([lng, lat]),
+        });
+        bindSandboxCtrl._attachListeners();
+        assert(typeof svgHandlers.dblclick === 'function' && typeof svgHandlers.pointerup === 'function');
+
+        // Desktop dblclick on .journey-node must be ignored (even if grpJourney rebuild detaches target onto mapBgTarget)
+        svgHandlers.dblclick({ clientX: 500, clientY: 350, target: journeyPinTarget });
+        assert.strictEqual(traceCalls.length, 0, 'Desktop dblclick on .journey-node must not open genealogy');
+
+        // Touch double-tap on .journey-node must cycle peer stops instead of opening genealogy
+        svgHandlers.pointerup({ pointerType: 'touch', pointerId: 1, clientX: 500, clientY: 350, target: journeyPinTarget });
+        svgHandlers.pointerup({ pointerType: 'touch', pointerId: 1, clientX: 500, clientY: 350, target: journeyPinTarget });
+        assert.strictEqual(traceCalls.length, 0, 'Touch double-tap on .journey-node must not open genealogy');
+        assert.deepStrictEqual(selectedEvents, [2, 4], 'Touch double-tap on .journey-node must cycle co-city stops');
+
+        // Immediate dblclick after journey pin pointerup with target fallen through to mapBgTarget must also be ignored
+        svgHandlers.dblclick({ clientX: 500, clientY: 350, target: mapBgTarget });
+        assert.strictEqual(traceCalls.length, 0, 'dblclick immediately following journey-pin pointerup must not open genealogy');
+        bindSandboxCtrl._lastJourneyPinClickTime = 0;
+
+        // Touch double-tap on empty map space still opens genealogy
+        activeDocTarget = mapBgTarget;
+        svgHandlers.pointerup({ pointerType: 'touch', pointerId: 2, clientX: 400, clientY: 300, target: mapBgTarget });
+        svgHandlers.pointerup({ pointerType: 'touch', pointerId: 2, clientX: 400, clientY: 300, target: mapBgTarget });
+        assert.strictEqual(traceCalls.length, 1, 'Touch double-tap on empty map must still open genealogy');
+      }
+
+      // 2. Bug 2: _collectPlaceEventsForDynasty must not drop unrelated same-year journey stops
+      {
+        const tangD = dynasties.find((d) => d.key === 'tang');
+        const caCoord = [108.94, 34.26];
+        const caNear = ctrl._findNearestSettlement(tangD.settlements, caCoord[0], caCoord[1], 170);
+        const caEvs = ctrl._collectPlaceEventsForDynasty(tangD, caCoord[0], caCoord[1], caNear);
+        assert(
+          caEvs.some((e) => e.year === 627 && String(e.text || '').includes('玄奘')),
+          'Chang’an 627 CE must retain 玄奘 departure alongside 贞观 milestone'
+        );
+        assert(
+          caEvs.some((e) => e.year === 742 && String(e.text || '').includes('李白')),
+          'Chang’an 742 CE must retain 李白 arrival alongside 天宝 milestone'
+        );
+        assert.strictEqual(
+          caEvs.filter((e) => e.year === 645 && String((e.milestone && e.milestone.headline) || e.text || '').includes('玄奘')).length,
+          1,
+          'Chang’an 645 CE 玄奘 translation return must remain deduplicated'
+        );
+
+        const bsD = dynasties.find((d) => d.key === 'beisong');
+        const kfCoord = [114.31, 34.8];
+        const kfNear = ctrl._findNearestSettlement(bsD.settlements, kfCoord[0], kfCoord[1], 170);
+        const kfEvs = ctrl._collectPlaceEventsForDynasty(bsD, kfCoord[0], kfCoord[1], kfNear);
+        assert.strictEqual(
+          kfEvs.filter((e) => e.year === 1057 && String((e.milestone && e.milestone.headline) || e.text || '').includes('苏轼')).length,
+          1,
+          'Kaifeng 1057 CE 苏轼 jinshi exam must remain deduplicated'
+        );
+      }
+
+      // 3. Bug 3 & Bug 7: _returnStoryState leak/round-trip + 沿革 › labelEn & no duplicate 南京
+      {
+        const mockElems = {};
+        const mkDom = (id) => {
+          const listeners = {};
+          const cls = new Set();
+          return (mockElems[id] = {
+            id,
+            innerHTML: '',
+            textContent: '',
+            scrollTop: 0,
+            scrollHeight: 0,
+            clientHeight: 100,
+            children: [],
+            dataset: {},
+            style: { setProperty() {} },
+            classList: {
+              add: (...xs) => xs.forEach((x) => cls.add(x)),
+              remove: (...xs) => xs.forEach((x) => cls.delete(x)),
+              toggle: (x, f) => (typeof f === 'boolean' ? (f ? cls.add(x) : cls.delete(x)) : cls.has(x) ? cls.delete(x) : cls.add(x)),
+              contains: (x) => cls.has(x),
+            },
+            addEventListener(type, fn) {
+              (listeners[type] = listeners[type] || []).push(fn);
+            },
+            click() {
+              (listeners.click || []).forEach((fn) => fn({ stopPropagation() {} }));
+            },
+            appendChild(ch) {
+              this.children.push(ch);
+            },
+            querySelector(sel) {
+              if (sel === '.gen-ev-toggle' || sel === '.person-place-btn') return null;
+              return null;
+            },
+            querySelectorAll: () => [],
+          });
+        };
+        [
+          'genealogy-card',
+          'genealogy-heading',
+          'genealogy-sub',
+          'genealogy-lore',
+          'genealogy-timeline',
+          'genealogy-body',
+          'genealogy-foot',
+          'txt-genealogy-kicker',
+          'viewport-frame',
+          'act-person-overview',
+        ].forEach(mkDom);
+        let nextClickFn = null;
+        let retPersonClickFn = null;
+        let dotClickFn = null;
+        const createdRows = [];
+        sandbox.document = {
+          createElement: () => {
+            const rowListeners = {};
+            let placeBtnProxy = null;
+            const row = {
+              className: '',
+              dataset: {},
+              style: { setProperty() {} },
+              _innerHTML: '',
+              get innerHTML() {
+                return this._innerHTML;
+              },
+              set innerHTML(v) {
+                this._innerHTML = v;
+              },
+              classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+              addEventListener(type, fn) {
+                rowListeners[type] = fn;
+              },
+              click() {
+                if (rowListeners.click) rowListeners.click({ stopPropagation() {} });
+              },
+              querySelector(sel) {
+                if (sel === '.person-place-btn' && row._innerHTML.includes('person-place-btn')) {
+                  if (!placeBtnProxy) {
+                    let placeBtnClick = null;
+                    placeBtnProxy = {
+                      addEventListener(type, fn) {
+                        if (type === 'click') placeBtnClick = fn;
+                      },
+                      click() {
+                        if (placeBtnClick) placeBtnClick({ stopPropagation() {} });
+                      },
+                    };
+                  }
+                  return placeBtnProxy;
+                }
+                return null;
+              },
+              querySelectorAll: () => [],
+              scrollIntoView() {},
+            };
+            createdRows.push(row);
+            return row;
+          },
+        };
+        ctrl._id = (id) => {
+          if (id === 'act-return-person') {
+            return {
+              addEventListener(type, fn) {
+                if (type === 'click') retPersonClickFn = fn;
+              },
+            };
+          }
+          if (id === 'person-step-dots') {
+            return {
+              classList: { add() {}, remove() {} },
+              innerHTML: '',
+              querySelectorAll() {
+                return [
+                  {
+                    dataset: { stepIdx: '1' },
+                    addEventListener(type, fn) {
+                      if (type === 'click') dotClickFn = fn;
+                    },
+                  },
+                ];
+              },
+            };
+          }
+          return mockElems[id] || null;
+        };
+        mockElems['genealogy-foot'].querySelector = (sel) => {
+          if (sel === '#act-person-next') {
+            return {
+              addEventListener(type, fn) {
+                if (type === 'click') nextClickFn = fn;
+              },
+            };
+          }
+          if (sel === '#act-person-play') return { addEventListener() {} };
+          return null;
+        };
+        ctrl.grpJourney = { innerHTML: '' };
+        ctrl.grpGenealogy = { innerHTML: '' };
+        ctrl._renderPersonPinsOverlay = () => {};
+
+        // Story -> actor -> closeGenealogyCard -> open unrelated person must NOT leak _returnStoryState
+        ctrl._returnStoryState = { key: 'chibi', zh: '赤壁之战', en: 'Battle of Red Cliffs', stopIdx: 2 };
+        ctrl.openPersonChronicle('caocao', {
+          returnStory: { key: 'chibi', zh: '赤壁之战', en: 'Battle of Red Cliffs', stopIdx: 2 },
+        });
+        assert(
+          mockElems['genealogy-sub'].innerHTML.includes('act-return-story'),
+          'Actor opened with returnStory must render #act-return-story'
+        );
+        ctrl.closeGenealogyCard();
+        assert.strictEqual(ctrl._returnStoryState, null, 'closeGenealogyCard must clear _returnStoryState');
+        assert(ctrl.openPersonChronicle('sushi', -1));
+        assert(
+          !mockElems['genealogy-sub'].innerHTML.includes('act-return-story'),
+          'Opening unrelated person after closing story actor must not show stale #act-return-story'
+        );
+
+        // Round-trip: person with returnMilestone -> 沿革 › -> ‹ 返回人物 must preserve returnMilestone
+        createdRows.length = 0;
+        ctrl.openPersonChronicle('zhuyuanzhang', {
+          returnMilestone: { dynastyKey: 'ming', year: 1368, mIdx: 0 },
+        });
+        const yingtianRow = createdRows.find((r) => r.innerHTML.includes('应天府'));
+        assert(yingtianRow, 'Expected Zhu Yuanzhang chronicle to include 应天府');
+        const placeBtn = yingtianRow.querySelector('.person-place-btn');
+        assert(placeBtn);
+        placeBtn.click();
+        assert(
+          typeof retPersonClickFn === 'function',
+          'Expected #act-return-person click listener on genealogy card opened from person'
+        );
+        retPersonClickFn({ stopPropagation() {} });
+        assert(
+          ctrl.activePerson &&
+            ctrl.activePersonEventIdx >= 0 &&
+            ctrl._returnMilestoneState &&
+            ctrl._returnMilestoneState.year === 1368 &&
+            mockElems['genealogy-sub'].innerHTML.includes('act-return-milestone'),
+          'Returning from Place Genealogy must restore both eventIdx and _returnMilestoneState pill'
+        );
+
+        // Bug 7: Parenthetical siteZh ("应天府（南京）") must not produce "应天府（南京） · 江苏省 · 今南京" and must use labelEn in English
+        ctrl.locale = 'zh';
+        ctrl.openGenealogyAt(118.8, 32.06, '应天府（南京）');
+        assert(
+          !mockElems['genealogy-heading'].textContent.includes('今南京'),
+          `Parenthetical site label must not duplicate 今南京, got: ${mockElems['genealogy-heading'].textContent}`
+        );
+        ctrl.locale = 'en';
+        ctrl.openGenealogyAt(118.8, 32.06, '应天府', { labelEn: 'Yingtian' });
+        assert(
+          mockElems['genealogy-heading'].textContent.startsWith('Yingtian'),
+          `English genealogy heading from person place link must use labelEn, got: ${mockElems['genealogy-heading'].textContent}`
+        );
+        ctrl.locale = 'zh';
+
+        // Bug 6: Manual navigation stops personTimer and syncs _updateAutoplayUi
+        sandbox.setInterval = () => 999;
+        sandbox.clearInterval = () => {};
+        let uiSyncCount = 0;
+        ctrl._updateAutoplayUi = () => {
+          uiSyncCount++;
+        };
+        ctrl.openPersonChronicle('sushi', 0);
+        ctrl.personTimer = 999;
+        uiSyncCount = 0;
+        createdRows[createdRows.length - 1].click();
+        assert.strictEqual(ctrl.personTimer, null, 'Clicking chronicle row must stop personTimer');
+        assert(uiSyncCount >= 1, 'Stopping personTimer on row click must call _updateAutoplayUi');
+
+        ctrl.personTimer = 999;
+        uiSyncCount = 0;
+        nextClickFn();
+        assert.strictEqual(ctrl.personTimer, null, 'Clicking #act-person-next must stop personTimer');
+        assert(uiSyncCount >= 1);
+
+        if (dotClickFn) {
+          ctrl.personTimer = 999;
+          uiSyncCount = 0;
+          dotClickFn();
+          assert.strictEqual(ctrl.personTimer, null, 'Clicking .psd-dot must stop personTimer');
+          assert(uiSyncCount >= 1);
+        }
+
+        ctrl.personTimer = 999;
+        uiSyncCount = 0;
+        ctrl.stopAutoplay = () => {};
+        ctrl.stepPersonEvent = () => {};
+        ctrl.stepTimelineNode(1);
+        assert.strictEqual(ctrl.personTimer, null, 'stepTimelineNode must clear personTimer');
+        assert(uiSyncCount >= 1, 'stepTimelineNode clearing personTimer must call _updateAutoplayUi');
+      }
+
+      // 4. Bug 4: jumpToYear must skip _openGenealogy during isScrubbing
+      {
+        const genCalls = [];
+        const mockGenCard = { classList: { contains: () => false } };
+        const scrubCtrl = Object.assign(Object.create(Object.getPrototypeOf(ctrl)), {
+          ...ctrl,
+          snapshotCache: {},
+          dynastyIdx: ctrl._findDynastyIndex(750),
+          year: 750,
+          grpSettlements: { firstChild: true },
+          grpGhostDiff: { innerHTML: '' },
+          milestoneBalloon: { innerHTML: '', classList: { add() {}, remove() {}, contains: () => true } },
+          _id: (id) => (id === 'genealogy-card' ? mockGenCard : null),
+          _openGenealogy: (...args) => genCalls.push(args),
+          _runWithDeferredTypography: (fn) => fn(),
+          _renderDynasty: () => {},
+          _renderChroniclePane: () => {},
+          _renderPolitiesAndPrefectures: () => {},
+          _renderLegendBox: () => {},
+          _renderSettlements: () => {},
+          _renderCorridors: () => {},
+          _buildTerrainRivers: () => {},
+          _updateMilestoneStates: () => {},
+          _highlightCurrentMilestone: () => {},
+          _syncAutoMilestoneBalloon: () => {},
+          _revealScrubberYear: () => {},
+          _syncScrubberUi: () => {},
+          _clearQuickSearchInput: () => {},
+          _scheduleUrlSync: () => {},
+          activeTrace: [108.94, 34.26],
+          isScrubbing: true,
+        });
+        Object.getPrototypeOf(ctrl).jumpToYear.call(scrubCtrl, 755);
+        assert.strictEqual(genCalls.length, 0, 'jumpToYear must skip _openGenealogy while isScrubbing is true');
+        scrubCtrl.isScrubbing = false;
+        Object.getPrototypeOf(ctrl).jumpToYear.call(scrubCtrl, 756);
+        assert.strictEqual(genCalls.length, 1, 'jumpToYear must sync _openGenealogy when not scrubbing');
+      }
+
+      // 5. Bug 5: Lazy-load reload preserves scroll/fromYearSync (genealogy) & active stop (person)
+      {
+        const mkStubNode = () => ({
+          innerHTML: '',
+          textContent: '',
+          scrollTop: 0,
+          scrollHeight: 0,
+          clientHeight: 100,
+          children: [],
+          classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+          addEventListener() {},
+          appendChild(ch) { this.children.push(ch); },
+          querySelector: () => null,
+          querySelectorAll: () => [],
+        });
+        const lazyElems = {};
+        for (const id of [
+          'genealogy-card',
+          'genealogy-heading',
+          'genealogy-sub',
+          'genealogy-lore',
+          'genealogy-timeline',
+          'genealogy-body',
+          'genealogy-foot',
+          'txt-genealogy-kicker',
+          'viewport-frame',
+        ]) {
+          lazyElems[id] = mkStubNode();
+        }
+        sandbox.document = { createElement: () => mkStubNode() };
+        ctrl._id = (id) => lazyElems[id] || null;
+        ctrl.grpGenealogy = { innerHTML: '' };
+        ctrl.grpJourney = { innerHTML: '' };
+
+        const reloadCalls = [];
+        let resolveSnap = null;
+        let resolveLore = null;
+        ctrl._fullSnapshotsLoaded = false;
+        ctrl._isLoreDetailLoaded = () => false;
+        ctrl._ensureFullSnapshots = () => new Promise((r) => { resolveSnap = r; });
+        ctrl._ensureLoreDetail = () => new Promise((r) => { resolveLore = r; });
+        ctrl.activeTrace = [118.8, 32.06];
+        ctrl.activeTraceLabel = '应天府';
+        ctrl.activeTraceLabelEn = 'Yingtian';
+        const origOpenGen = Object.getPrototypeOf(ctrl).openGenealogyAt;
+        let callCount = 0;
+        ctrl.openGenealogyAt = function (...args) {
+          callCount++;
+          if (callCount === 1) return origOpenGen.apply(this, args);
+          reloadCalls.push(args);
+        };
+        ctrl.openGenealogyAt(118.8, 32.06, '应天府', { eventsOnly: true, labelEn: 'Yingtian' });
+        resolveSnap();
+        resolveLore();
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.strictEqual(reloadCalls.length, 2, 'Expected both lazy promises to trigger genealogy reload');
+        for (const call of reloadCalls) {
+          assert.strictEqual(call[3].fromYearSync, true, 'Lazy genealogy reload must set fromYearSync: true');
+          assert.strictEqual(call[3].preserveScroll, true, 'Lazy genealogy reload must set preserveScroll: true');
+          assert.strictEqual(call[3].eventsOnly, undefined, 'Lazy genealogy reload must not force stale eventsOnly');
+          assert.strictEqual(call[3].labelEn, 'Yingtian', 'Lazy genealogy reload must preserve labelEn');
+        }
+        delete ctrl.openGenealogyAt;
+
+        // Person lazy-reload preserves active stop when user navigated, but resolves initialIdx on cold deep-link
+        let resolvePersonLore = null;
+        ctrl._fullSnapshotsLoaded = true;
+        ctrl._ensureLoreDetail = () => new Promise((r) => { resolvePersonLore = r; });
+        ctrl._isLoreDetailLoaded = () => false;
+        ctrl._renderPersonPinsOverlay = () => {};
+        ctrl._renderPersonChronicleCard = () => {};
+        ctrl.openPersonChronicle('sushi', 0);
+        const pickedEv = ctrl.activePerson.events[2];
+        ctrl.activePersonEventIdx = 2;
+        ctrl._isLoreDetailLoaded = () => true;
+        resolvePersonLore();
+        await Promise.resolve();
+        assert(
+          ctrl.activePersonEventIdx >= 0 &&
+            ctrl.activePerson.events[ctrl.activePersonEventIdx].year === pickedEv.year &&
+            ctrl.activePerson.events[ctrl.activePersonEventIdx].siteZh === pickedEv.siteZh,
+          'Person lazy-reload must preserve user-selected stop instead of resetting to initialIdx'
+        );
+
+        // Cold deep-link (?person=libai&stop=0) without user navigation must re-resolve stop 0 after hydration
+        let resolveColdLore = null;
+        const preEv = { year: 742, siteZh: '长安', personKey: 'libai', dynasty: ctrl.dynasties[0] };
+        const hydratedStop0 = { year: 725, siteZh: '蜀中', personKey: 'libai', dynasty: ctrl.dynasties[0] };
+        const libaiProf = ctrl._resolvePersonProfile('libai');
+        let hydratedFlag = false;
+        const prevBuildTracks = ctrl._buildPersonTracksAndEvents;
+        ctrl._isLoreDetailLoaded = () => hydratedFlag;
+        ctrl._ensureLoreDetail = () => new Promise((r) => { resolveColdLore = r; });
+        ctrl._buildPersonTracksAndEvents = () => ({
+          profile: libaiProf,
+          profiles: [libaiProf],
+          isMulti: false,
+          tracks: [],
+          events: hydratedFlag ? [hydratedStop0, preEv] : [preEv],
+        });
+        ctrl.openPersonChronicle('libai', 0);
+        assert.strictEqual(ctrl.activePersonEventIdx, 0);
+        hydratedFlag = true;
+        resolveColdLore();
+        await Promise.resolve();
+        assert.strictEqual(ctrl.activePersonEventIdx, 0, 'Cold deep-link must resolve to hydrated stop 0');
+        assert.strictEqual(
+          ctrl.activePerson.events[0].year,
+          725,
+          'Cold deep-link must land on hydrated journey stop 0 (725 CE) rather than staying on pre-lore milestone'
+        );
+        ctrl._buildPersonTracksAndEvents = prevBuildTracks;
+      }
+
+      // 6. Bug 8: South China Sea fallback text must not leak onto Lingdingyang (零丁洋)
+      {
+        const lingdingBanner = ctrl._resolvePlaceLoreBanner(113.8, 22.42, null, '珠江口伶仃洋', []);
+        assert(
+          !lingdingBanner || !String(lingdingBanner.desc || '').includes('南海诸岛海域重镇'),
+          `Non-South-China-Sea place must not emit 南海诸岛海域重镇 fallback, got: ${JSON.stringify(lingdingBanner)}`
+        );
+        const sanshaBanner = ctrl._resolvePlaceLoreBanner(112.331, 16.831, null, '三沙', []);
+        assert(
+          sanshaBanner && String(sanshaBanner.desc || '').includes('南海诸岛海域重镇'),
+          'Sansha must still retain 南海诸岛海域重镇 fallback'
+        );
+      }
+    } finally {
+      ctrl._id = prevIdFn;
+      ctrl.svg = prevSvg;
+      sandbox.document = prevDoc;
+      sandbox.setInterval = prevSetInterval;
+      sandbox.clearInterval = prevClearInterval;
+      ctrl._openGenealogy = prevOpenGenealogy;
+      ctrl._openPerson = prevOpenPerson;
+      ctrl._ensureFullSnapshots = prevEnsureFullSnaps;
+      ctrl._ensureLoreDetail = prevEnsureLoreDetail;
+      ctrl._isLoreDetailLoaded = prevIsLoreDetailLoaded;
+      ctrl.jumpToYear = prevJumpToYear;
+      ctrl.stopAutoplay = prevStopAutoplay;
+      ctrl._updateAutoplayUi = prevUpdateAutoplayUi;
+      ctrl._renderPersonPinsOverlay = prevRenderPins;
+      ctrl._renderPersonChronicleCard = prevRenderCard;
+      ctrl.stepPersonEvent = prevStepPersonEvent;
+      ctrl.grpJourney = prevGrpJourney;
+      ctrl.grpGenealogy = prevGrpGenealogy;
+      ctrl._fullSnapshotsLoaded = true;
+      ctrl.isScrubbing = false;
+      ctrl.locale = 'zh';
+      ctrl.closeGenealogyCard();
+    }
+  }
+
+  // CUJ 42: Place Genealogy nearest-region fallback must not leak across polities, Warring States, or distant frontiers
+  {
+    const getDyn = (k) => dynasties.find((d) => d.key === k);
+
+    // 1. Warring States -365 (s_zhanguo_a1): Chu/Shu territories outside sparse commandery polygons stay clean
+    for (const [name, lng, lat, expPolity] of [
+      ['合肥', 117.27, 31.86, '楚'],
+      ['南昌', 115.86, 28.68, '楚'],
+      ['长沙', 112.94, 28.23, '楚'],
+      ['成都', 104.07, 30.67, '蜀'],
+    ]) {
+      const hit = ctrl._resolveEraPlaceAt(lng, lat, getDyn('zhanguo'), snapshots.s_zhanguo_a1, null, undefined, -365);
+      assert.strictEqual(hit.polity, expPolity, `-365 ${name} must resolve polity ${expPolity}`);
+      assert.strictEqual(
+        hit.regionObjs.length,
+        0,
+        `-365 ${name} must not snap to distant commandery (got ${hit.regionObjs.map((r) => r.title).join(',')})`
+      );
+    }
+    // Positive controls in Warring States (direct polygon hits)
+    const xa365 = ctrl._resolveEraPlaceAt(108.94, 34.26, getDyn('zhanguo'), snapshots.s_zhanguo_a1, null, undefined, -365);
+    assert(xa365.polity === '秦' && xa365.regionObjs.some((r) => r.title === '关中（内史）'), '-365 西安 must retain 关中（内史）');
+    const cz365 = ctrl._resolveEraPlaceAt(113.12, 36.19, getDyn('zhanguo'), snapshots.s_zhanguo_a1, null, undefined, -365);
+    assert(cz365.polity === '韩' && cz365.regionObjs.some((r) => r.title === '上党郡'), '-365 长治 must retain 上党郡');
+    const cd310 = ctrl._resolveEraPlaceAt(104.07, 30.67, getDyn('zhanguo'), snapshots.s_zhanguo_b0, null, undefined, -310);
+    assert(cd310.polity === '秦' && cd310.regionObjs.some((r) => r.title === '蜀郡'), '-310 成都 must retain 蜀郡');
+
+    // 2. Early Northern Song Ten Kingdoms must not snap to Song circuits
+    const sy962 = ctrl._resolveEraPlaceAt(109.51, 18.25, getDyn('beisong'), snapshots.s_beisong_a0, null, undefined, 962);
+    assert(sy962.polity === '南汉' && sy962.regionObjs.length === 0, 's_beisong_a0 三亚 (南汉) must not snap to Song circuit');
+    const fz965 = ctrl._resolveEraPlaceAt(119.3, 26.08, getDyn('beisong'), snapshots.s_beisong_a, null, undefined, 965);
+    assert(fz965.polity === '吴越' && fz965.regionObjs.length === 0, 's_beisong_a 福州 (吴越) must not snap to Song circuit');
+
+    // 3. Distant frontier points (> 0.55°) must not snap to faraway regions
+    for (const [dk, sk, yr, name, lng, lat] of [
+      ['qing', 's_qing_1755', 1755, '托克马克', 75.3, 42.8],
+      ['qing', 's_qing_e', 1800, '包头', 109.84, 40.66],
+      ['ming', 's_ming_0c', 1403, '抚顺', 123.96, 41.88],
+      ['tang', 's_tang_c', 760, '辽源', 125.1, 42.9],
+    ]) {
+      const hit = ctrl._resolveEraPlaceAt(lng, lat, getDyn(dk), snapshots[sk], null, undefined, yr);
+      assert.strictEqual(
+        hit.regionObjs.length,
+        0,
+        `${sk} ${name} must not snap to distant region (got ${hit.regionObjs.map((r) => r.title).join(',')})`
+      );
+    }
+
+    // 4. Same-polity guard & valid coastal/border slivers & Han/Jin Hainan -> 交州
+    const hc950 = ctrl._resolveEraPlaceAt(108.091, 24.691, getDyn('wudai'), snapshots.s_wudai_d, null, undefined, 950);
+    assert(hc950.polity === '马楚' && hc950.regionObjs.length === 0, 's_wudai_d 河池 (马楚) must not cross-snap to South Han 岭南');
+
+    const zh250 = ctrl._resolveEraPlaceAt(113.57, 22.27, getDyn('sanguo'), snapshots.s_sanguo, null, undefined, 250);
+    assert(zh250.polity === '吴' && zh250.regionObjs.some((r) => r.title === '交州'), 's_sanguo 珠海 must still bridge coastal sliver to 交州');
+    const gy250 = ctrl._resolveEraPlaceAt(106.24, 36.01, getDyn('sanguo'), snapshots.s_sanguo, null, undefined, 250);
+    assert(gy250.polity === '魏' && gy250.regionObjs.some((r) => r.title === '雍州'), 's_sanguo 固原 must still bridge border sliver to 雍州');
+
+    for (const [dk, sk, yr, expectedReg] of [
+      ['xihan', 's_xihan_b', -100, '交趾刺史部'],
+      ['donghan', 's_donghan', 100, '交趾刺史部'],
+      ['dongjin', 's_dongjin_c', 383, '交州'],
+    ]) {
+      for (const [city, lng, lat] of [
+        ['三亚', 109.51, 18.25],
+        ['海口', 110.33, 20.03],
+      ]) {
+        const hit = ctrl._resolveEraPlaceAt(lng, lat, getDyn(dk), snapshots[sk], null, undefined, yr);
+        assert(
+          hit.regionObjs.some((r) => r.title === expectedReg),
+          `${sk} ${city} must map to ${expectedReg} (got ${hit.regionObjs.map((r) => r.title).join(',')})`
+        );
+      }
+    }
+  }
+
+  // 23aa. Regression guard: Weifang vs Linzi/Qingzhou, neighboring-city override, and Changting (汀州) vs Longyan (新罗/龙岩州)
+  {
+    const rocWf = rocDyn.settlements.find((s) => s.ancient === '潍坊');
+    const prcWf = prcDyn.settlements.find((s) => s.ancient === '潍坊');
+    assert(
+      rocWf &&
+        prcWf &&
+        ctrl.projector.greatCircleKm(rocWf.coord, [119.16, 36.71]) < 5 &&
+        ctrl.projector.greatCircleKm(prcWf.coord, [119.16, 36.71]) < 5 &&
+        ctrl.projector.greatCircleKm(prcWf.coord, [118.48, 36.68]) > 50,
+      'ROC and PRC Weifang must be located at Weifang downtown (~[119.16, 36.71]), >50 km east of Qingzhou'
+    );
+
+    for (const [label, lng, lat, expectMod] of [
+      ['临淄', 118.351, 36.821, '淄博'],
+      ['邺城', 114.351, 36.321, '邯郸·临漳'],
+      ['钟离', 117.56, 32.87, '滁州·凤阳'],
+    ]) {
+      const prcHit = ctrl._resolveEraPlaceAt(lng, lat, prcDyn, null, null, undefined, 2026);
+      assert(
+        prcHit.near && prcHit.near.s && prcHit.near.s.ancient === expectMod,
+        `PRC trace for ${label} must resolve modern city to "${expectMod}", got ${prcHit.near && prcHit.near.s && prcHit.near.s.ancient}`
+      );
+    }
+
+    const tingHit = ctrl.resolvePlace('汀州', 1927);
+    const longyanHit = ctrl.resolvePlace('龙岩', 1927);
+    assert(
+      tingHit &&
+        longyanHit &&
+        ctrl.projector.greatCircleKm(tingHit.coord, [116.36, 25.84]) < 5 &&
+        ctrl.projector.greatCircleKm(longyanHit.coord, [117.02, 25.08]) < 5 &&
+        ctrl.projector.greatCircleKm(tingHit.coord, longyanHit.coord) > 90,
+      'Searching 汀州 (Changting) and 龙岩 (Xinluo) must resolve to separate sites >90 km apart'
+    );
+
+    for (const [dk, ancName] of [
+      ['tang', '汀州'],
+      ['beisong', '汀州'],
+      ['nansong', '汀州'],
+      ['yuan', '汀州路'],
+      ['ming', '汀州府'],
+      ['qing', '汀州府'],
+    ]) {
+      const st = (dynasties.find((d) => d.key === dk).settlements || []).find((s) => s.ancient === ancName);
+      assert(
+        st &&
+          ctrl.projector.greatCircleKm(st.coord, [116.36, 25.84]) < 5 &&
+          st.modern === '龙岩·长汀',
+        `${dk} ${ancName} must be placed at Changting [116.36, 25.84] with modern="龙岩·长汀"`
+      );
+    }
+
+    if (!FAST_MODE) {
+      for (const [dk, sk, yr, changtingPref, longyanPref] of [
+        ['beisong', 's_beisong_b0', 1076, '汀州', '漳州'],
+        ['nansong', 's_nansong_b', 1165, '汀州', '漳州'],
+        ['yuan', 's_yuan_a', 1300, '汀州路', '漳州路'],
+        ['ming', 's_ming_a', 1500, '汀州府', '漳州府'],
+        ['qing', 's_qing_a', 1750, '汀州府', '龙岩州'],
+      ]) {
+        const dyn = dynasties.find((d) => d.key === dk);
+        const ctHit = ctrl._resolveEraPlaceAt(116.36, 25.84, dyn, snapshots[sk], null, undefined, yr);
+        const lyHit = ctrl._resolveEraPlaceAt(117.02, 25.08, dyn, snapshots[sk], null, undefined, yr);
+        assert(
+          ctHit.prefObjs.some((p) => p.title === changtingPref) &&
+            lyHit.prefObjs.some((p) => p.title === longyanPref),
+          `${sk}: Changting must fall in ${changtingPref} and Longyan in ${longyanPref}`
+        );
+      }
+
+      const qzBanner = ctrl._resolvePlaceLoreBanner(118.48, 36.68, null, '潍坊·青州', null);
+      assert(
+        qzBanner &&
+          qzBanner.badge === '城池形胜' &&
+          !qzBanner.tag.includes('临淄') &&
+          !qzBanner.desc.includes('稷下学宫'),
+        `Qingzhou lore banner must not be hijacked by Zibo/Linzi CITY_LORE, got ${JSON.stringify(qzBanner)}`
+      );
+      const wfBanner = ctrl._resolvePlaceLoreBanner(119.16, 36.71, null, '潍坊', null);
+      assert(
+        wfBanner && !wfBanner.desc.includes('齐郡·齐郡'),
+        `Weifang lore banner must deduplicate identical region/prefecture titles, got ${JSON.stringify(wfBanner)}`
+      );
+    }
+
+    const qingLongyan = (dynasties.find((d) => d.key === 'qing').settlements || []).find(
+      (s) => s.ancient === '龙岩州'
+    );
+    assert(
+      qingLongyan && qingLongyan.appear === 1734,
+      'Qing 龙岩州 must carry appear: 1734 (Yongzheng 12)'
+    );
+  }
+
+  // 23ab. Regression guard: 30 PRC municipal downtowns sit inside expected provinces, separated from subordinate county seats, with zero pre-modern PRC mismatches
+  {
+    const expectedPrcProvs = [
+      ['赤峰', '内蒙古'], ['锡林郭勒', '内蒙古'], ['阿里', '西藏'], ['日喀则', '西藏'],
+      ['抚顺', '辽宁'], ['忻州', '山西'], ['定西', '甘肃'], ['烟台', '山东'],
+      ['通化', '吉林'], ['牡丹江', '黑龙江'], ['绵阳', '四川'], ['湛江', '广东'],
+      ['南平', '福建'], ['济宁', '山东'], ['驻马店', '河南'], ['伊犁', '新疆'],
+      ['茂名', '广东'], ['张家口', '河北'], ['周口', '河南'], ['运城', '山西'],
+      ['北海', '广西'], ['淮南', '安徽'], ['宝鸡', '陕西'], ['江门', '广东'],
+      ['吴忠', '宁夏'], ['马鞍山', '安徽'], ['三亚', '海南'], ['红河', '云南'],
+      ['黄山', '安徽'], ['葫芦岛', '辽宁'],
+    ];
+    for (const [city, provPrefix] of expectedPrcProvs) {
+      const st = prcDyn.settlements.find((s) => s.ancient === city);
+      assert(st, `Missing PRC settlement ${city}`);
+      const loc = ctrl._resolveModernLocationAt(st.coord[0], st.coord[1]);
+      assert(
+        loc.inModernChina && loc.modernTitle.includes(provPrefix),
+        `PRC ${city} at ${JSON.stringify(st.coord)} must lie inside ${provPrefix}, got ${JSON.stringify(loc)}`
+      );
+    }
+
+    const sepChecks = [
+      ['赤峰', 'wudai', '上京临潢府', 150],
+      ['锡林郭勒', 'yuan', '上都', 150],
+      ['阿里', 'tang', '象雄', 120],
+      ['日喀则', 'yuan', '萨迦', 80],
+      ['烟台', 'tang', '登州', 60],
+      ['济宁', 'zhanguo', '曲阜', 35],
+      ['三亚', 'qing', '崖州', 30],
+      ['抚顺', 'ming', '赫图阿拉', 60],
+    ];
+    for (const [prcCity, dk, ancCity, minKm] of sepChecks) {
+      const pSt = prcDyn.settlements.find((s) => s.ancient === prcCity);
+      const aSt = (dynasties.find((d) => d.key === dk).settlements || []).find((s) => s.ancient === ancCity);
+      assert(pSt && aSt, `Missing pair ${prcCity} / ${dk}:${ancCity}`);
+      const dKm = ctrl.projector.greatCircleKm(pSt.coord, aSt.coord);
+      assert(
+        dKm > minKm,
+        `Expected PRC ${prcCity} and ${dk}:${ancCity} to be >${minKm} km apart, got ${dKm.toFixed(1)} km`
+      );
+    }
+
+    for (const d of dynasties) {
+      if (d.key === 'roc' || d.key === 'prc') continue;
+      for (const s of d.settlements || []) {
+        if (!s.modern || !s.coord) continue;
+        const prcHit = ctrl._resolveEraPlaceAt(s.coord[0], s.coord[1], prcDyn, null, null, undefined, 2026);
+        const modRoot = s.modern.split(/[·/、]/)[0].trim();
+        const gotAnc = prcHit.near && prcHit.near.s && prcHit.near.s.ancient;
+        assert(
+          !gotAnc || s.modern.includes(gotAnc) || gotAnc.includes(modRoot),
+          `${d.key}:${s.ancient} (modern="${s.modern}") mismatched PRC city "${gotAnc}"`
+        );
+      }
+    }
+
+    const lingzhouHit = ctrl.resolvePlace('灵州', 2026);
+    assert(
+      lingzhouHit && lingzhouHit.modern === '宁夏银川灵武',
+      `灵州 must resolve to 宁夏银川灵武, got ${JSON.stringify(lingzhouHit)}`
+    );
+    const dengzhouHit = ctrl.resolvePlace('登州', 2026);
+    assert(
+      dengzhouHit && dengzhouHit.modern === '山东烟台蓬莱',
+      `登州 must resolve to 山东烟台蓬莱, got ${JSON.stringify(dengzhouHit)}`
+    );
+  }
+
+  // 23ac. Regression guard (errata #53): Borneo/Palawan/Malay states must not be mislabeled 海南省; SCS islands/reefs still resolve to 海南省
+  {
+    const sabahLoc = ctrl._resolveModernLocationAt(116.971, 4.603);
+    assert(
+      sabahLoc.modernTitle === '马来西亚' && sabahLoc.inModernChina === false,
+      `Sabah [116.971, 4.603] must resolve to 马来西亚, got ${JSON.stringify(sabahLoc)}`
+    );
+    const sabahPrc = ctrl._resolveEraPlaceAt(116.971, 4.603, prcDyn, null, null, undefined, 2026);
+    assert.strictEqual(
+      sabahPrc.polity,
+      '马来西亚',
+      `PRC polity at Sabah [116.971, 4.603] must be 马来西亚, got ${sabahPrc.polity}`
+    );
+
+    for (const [label, lng, lat, expectedTitle] of [
+      ['Brunei', 114.94, 4.9, '文莱'],
+      ['North Kalimantan', 116.5, 3.8, '印度尼西亚'],
+      ['Palawan', 117.86, 9.16, '菲律宾'],
+    ]) {
+      const loc = ctrl._resolveModernLocationAt(lng, lat);
+      assert(
+        loc.modernTitle === expectedTitle && loc.inModernChina === false,
+        `${label} [${lng}, ${lat}] must resolve to ${expectedTitle}, got ${JSON.stringify(loc)}`
+      );
+    }
+
+    for (const [label, lng, lat] of [
+      ['Kota Kinabalu coastal gap', 116.07, 5.98],
+      ['Miri coastal gap', 114.0, 4.4],
+      ['Palawan coastal gap', 118.4, 9.8],
+      ['Open South China Sea', 114.0, 14.0],
+    ]) {
+      const loc = ctrl._resolveModernLocationAt(lng, lat);
+      assert(
+        loc.modernTitle === '' && loc.inModernChina === false,
+        `${label} [${lng}, ${lat}] must not resolve to 海南省, got ${JSON.stringify(loc)}`
+      );
+    }
+
+    for (const [label, lng, lat] of [
+      ['三亚', 109.51, 18.25],
+      ['三沙', 112.331, 16.831],
+      ['永暑礁', 112.89, 9.55],
+      ['黄岩岛', 117.76, 15.18],
+      ['曾母暗沙', 112.27, 3.97],
+      ['中建岛', 111.2, 15.78],
+    ]) {
+      const loc = ctrl._resolveModernLocationAt(lng, lat);
+      assert(
+        loc.modernTitle === '海南省' && loc.inModernChina === true,
+        `${label} [${lng}, ${lat}] must resolve to 海南省, got ${JSON.stringify(loc)}`
+      );
+    }
+
+    const sabahBanner = ctrl._resolvePlaceLoreBanner(116.971, 4.603, null, '马来西亚', []);
+    assert(
+      !sabahBanner || !String(sabahBanner.desc || '').includes('南海诸岛海域重镇'),
+      `Non-China low-latitude location must not emit 南海诸岛海域重镇 fallback, got ${JSON.stringify(sabahBanner)}`
+    );
+  }
+
+  // 23ad. Regression guard: Mongolia neighbor coverage, Yaksa/Langya/Liugongdao coords, and cross-border identity guard
+  {
+    assert(
+      snapshots.neighbors.some((n) => n.title === '蒙古国'),
+      'snapshots.neighbors must include 蒙古国'
+    );
+    for (const [label, lng, lat] of [
+      ['乌兰巴托', 106.91, 47.92],
+      ['哈拉和林', 102.851, 47.201],
+      ['科布多', 91.64, 48.01],
+      ['燕然山', 101.5, 47.5],
+      ['狼居胥山', 109, 48],
+    ]) {
+      const loc = ctrl._resolveModernLocationAt(lng, lat);
+      assert(
+        loc.modernTitle === '蒙古国' && loc.inModernChina === false,
+        `${label} [${lng}, ${lat}] must resolve to 蒙古国, got ${JSON.stringify(loc)}`
+      );
+      const prcHit = ctrl._resolveEraPlaceAt(lng, lat, prcDyn, null, loc, undefined, 2026);
+      assert.strictEqual(
+        prcHit.polity,
+        '蒙古国',
+        `PRC polity at ${label} [${lng}, ${lat}] must be 蒙古国, got ${prcHit.polity}`
+      );
+    }
+    const erenhotLoc = ctrl._resolveModernLocationAt(111.98, 43.65);
+    assert(
+      erenhotLoc.modernTitle === '内蒙古自治区' && erenhotLoc.inModernChina === true,
+      `二连浩特 must remain 内蒙古自治区, got ${JSON.stringify(erenhotLoc)}`
+    );
+    const kyzylLoc = ctrl._resolveModernLocationAt(94.45, 51.72);
+    assert(
+      kyzylLoc.modernTitle === '俄罗斯' && kyzylLoc.inModernChina === false,
+      `克孜勒 must remain 俄罗斯, got ${JSON.stringify(kyzylLoc)}`
+    );
+
+    const qingDyn = dynasties.find((d) => d.key === 'qing');
+    const yaksaSt = qingDyn && (qingDyn.settlements || []).find((s) => s.ancient === '雅克萨');
+    assert(yaksaSt, 'Missing qing settlement 雅克萨');
+    const yaksaLoc = ctrl._resolveModernLocationAt(yaksaSt.coord[0], yaksaSt.coord[1]);
+    assert(
+      yaksaLoc.modernTitle === '俄罗斯' && yaksaLoc.inModernChina === false,
+      `雅克萨 ${JSON.stringify(yaksaSt.coord)} must resolve to 俄罗斯, got ${JSON.stringify(yaksaLoc)}`
+    );
+
+    const langyaGaz = loreData.PLACE_GAZETTEER.find((g) => g.name === '琅琊');
+    assert(langyaGaz, 'Missing gazetteer entry 琅琊');
+    const langyaLoc = ctrl._resolveModernLocationAt(langyaGaz.coord[0], langyaGaz.coord[1]);
+    assert(
+      langyaLoc.modernTitle === '山东省' && langyaLoc.inModernChina === true,
+      `琅琊 ${JSON.stringify(langyaGaz.coord)} must resolve to 山东省, got ${JSON.stringify(langyaLoc)}`
+    );
+    const lgdEv = (loreData.PLACE_LANDMARK_EVENTS || []).find((e) => e.id === 'qing:1895');
+    assert(lgdEv, 'Missing landmark event qing:1895');
+    const lgdLoc = ctrl._resolveModernLocationAt(lgdEv.coord[0], lgdEv.coord[1]);
+    assert(
+      lgdLoc.modernTitle === '山东省' && lgdLoc.inModernChina === true,
+      `刘公岛 qing:1895 ${JSON.stringify(lgdEv.coord)} must resolve to 山东省, got ${JSON.stringify(lgdLoc)}`
+    );
+
+    const canon = ctrl._getCanonicalPlaces();
+    const blagoNear = ctrl._findNearestSettlement(canon, 127.53, 50.28, 160);
+    assert.strictEqual(
+      ctrl._resolveModernIdentity(127.53, 50.28, '', '俄罗斯', blagoNear),
+      '',
+      'Blagoveshchensk (Russia) must not inherit cross-border identity 黑河'
+    );
+    const sinuijuNear = ctrl._findNearestSettlement(canon, 124.4, 40.1, 160);
+    assert.strictEqual(
+      ctrl._resolveModernIdentity(124.4, 40.1, '', '', sinuijuNear),
+      '',
+      'Sinuiju (DPRK) must not inherit cross-border identity 丹东'
+    );
+    const pyongyangNear = ctrl._findNearestSettlement(canon, 125.75, 39.04, 160);
+    assert(
+      ctrl._resolveModernIdentity(125.75, 39.04, '', '朝鲜', pyongyangNear).length > 0,
+      'Pyongyang must keep its own same-country modern identity'
+    );
+    const khNear = ctrl._findNearestSettlement(canon, 102.851, 47.201, 160);
+    assert.strictEqual(
+      ctrl._resolveModernIdentity(102.851, 47.201, '', '蒙古国', khNear),
+      '哈拉和林',
+      'Karakorum under 蒙古国 must strip duplicate trailing （蒙古国）'
+    );
+    const ubNear = ctrl._findNearestSettlement(canon, 106.91, 47.92, 160);
+    assert.strictEqual(
+      ctrl._resolveModernIdentity(106.91, 47.92, '', '蒙古国', ubNear),
+      '乌兰巴托',
+      'Ulaanbaatar under 蒙古国 must strip trailing （外蒙古）'
+    );
+    const yaksaNear = ctrl._findNearestSettlement(canon, yaksaSt.coord[0], yaksaSt.coord[1], 160);
+    assert.strictEqual(
+      ctrl._resolveModernIdentity(yaksaSt.coord[0], yaksaSt.coord[1], '', '俄罗斯', yaksaNear),
+      '阿尔巴津',
+      'Yaksa under 俄罗斯 must strip duplicate trailing （俄罗斯）'
+    );
+    const lgdNear = ctrl._findNearestSettlement(canon, 122.12, 37.5, 160);
+    assert.strictEqual(
+      ctrl._resolveModernIdentity(122.12, 37.5, '', '山东省', lgdNear),
+      '威海',
+      'Liugongdao / Weihaiwei modern identity must be clean 威海 without lease note'
+    );
+  }
+
+  // Liao/Jin homonymous prefectures (泰州/苏州/通州/etc.) must not be overridden with Song circuits.
+  {
+    const beisong = dynasties.find((d) => d.key === 'beisong');
+    const nansong = dynasties.find((d) => d.key === 'nansong');
+    const bsSnap = snapshots.s_beisong_b0;
+    const nsSnap = snapshots.s_nansong_a0;
+    const resolveRegions = (lng, lat, dyn, snap, year) => {
+      const r = ctrl._resolveEraPlaceAt(lng, lat, dyn, snap, ctrl._resolveModernLocationAt(lng, lat), undefined, year);
+      return {
+        polity: r.polity,
+        regions: (r.regionObjs || []).map((o) => o.title),
+        prefs: (r.prefObjs || []).map((o) => o.title),
+        raw: r,
+      };
+    };
+    const hingganBs = resolveRegions(122.041, 46.081, beisong, bsSnap, 1100);
+    assert(
+      !hingganBs.regions.includes('淮南路'),
+      `Hinggan League in Northern Song (Liao 泰州) must not resolve to 淮南路, got ${JSON.stringify(hingganBs.regions)}`
+    );
+    const hingganNs = resolveRegions(122.041, 46.081, nansong, nsSnap, 1200);
+    assert(
+      hingganNs.regions.includes('北京路') && !hingganNs.regions.includes('淮南路'),
+      `Hinggan League in Southern Song (Jin) must keep 北京路, got ${JSON.stringify(hingganNs.regions)}`
+    );
+    const jinzhouBs = resolveRegions(122.01, 39.33, beisong, bsSnap, 1100);
+    assert(
+      !jinzhouBs.regions.includes('两浙路'),
+      `Dalian Jinzhou in Northern Song (Liao 苏州) must not resolve to 两浙路, got ${JSON.stringify(jinzhouBs.regions)}`
+    );
+    const tongzhouNs = resolveRegions(116.87, 39.98, nansong, nsSnap, 1200);
+    assert(
+      tongzhouNs.regions.includes('燕京路') && !tongzhouNs.regions.includes('淮南路'),
+      `Beijing Tongzhou in Southern Song (Jin 通州) must keep 燕京路, got ${JSON.stringify(tongzhouNs.regions)}`
+    );
+    const jsTaizhouBs = resolveRegions(119.92, 32.46, beisong, bsSnap, 1100);
+    assert(
+      jsTaizhouBs.regions.includes('淮南路'),
+      `Jiangsu Taizhou in Northern Song must keep 淮南路, got ${JSON.stringify(jsTaizhouBs.regions)}`
+    );
+    const jsSuzhouBs = resolveRegions(120.62, 31.30, beisong, bsSnap, 1100);
+    assert(
+      jsSuzhouBs.regions.includes('两浙路'),
+      `Jiangsu Suzhou in Northern Song must keep 两浙路, got ${JSON.stringify(jsSuzhouBs.regions)}`
+    );
   }
 
 }
