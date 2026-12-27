@@ -33,7 +33,9 @@
     selectCustomRouteStop(idx, panCamera = true) {
       if (!Array.isArray(this.activeCustomRoute) || !this.activeCustomRoute.length) return;
       const stops = this.activeCustomRoute;
-      const clampedIdx = Math.max(0, Math.min(stops.length - 1, idx));
+      const rawIdx = Number(idx);
+      if (!Number.isFinite(rawIdx)) return;
+      const clampedIdx = Math.max(0, Math.min(stops.length - 1, Math.trunc(rawIdx) || 0));
       this.customRouteStopIdx = clampedIdx;
       const st = stops[clampedIdx];
       if (!st) return;
@@ -52,7 +54,7 @@
         const yFrac = isDesktop ? 0.44 : 0.3;
         this._animateCameraTo({ x: tx - w * xFrac, y: ty - h * yFrac, w, h });
       }
-      this.openGenealogyAt(st.lng, st.lat, st.query || st.name);
+      this._openGenealogy(st.lng, st.lat, st.query || st.name);
       this._renderCustomRouteCard();
     }
 
@@ -213,21 +215,6 @@
         .filter(Boolean);
     }
 
-    _parseYearList(year) {
-      if (year === undefined || year === null || year === '') return [];
-      const raw = Array.isArray(year) ? year.join(',') : String(year);
-      return raw
-        .split(/[,，、;\s]+/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((s) => Number(s))
-        .filter((n) => !Number.isNaN(n))
-        .map((n) => {
-          const clamped = Math.max(this.minYear, Math.min(this.maxYear, Math.round(n)));
-          return clamped === 0 ? 1 : clamped;
-        });
-    }
-
     _parsePlaceTokens(place, year) {
       if (!place || typeof place !== 'string') return [];
       const rawTracks = place
@@ -241,6 +228,7 @@
         rawTracks.length > 1 && yearList.length === rawTracks.length;
       const out = [];
       let globalIdx = 0;
+      let inheritedInlineYear = null;
       rawTracks.forEach((trackStr, tIdx) => {
         const rawTokens = this._parsePlaceList(trackStr);
         rawTokens.forEach((tok, sIdx) => {
@@ -248,7 +236,9 @@
             ? yearList[tIdx]
             : yearList.length
               ? yearList[Math.min(globalIdx, yearList.length - 1)]
-              : defaultYear;
+              : inheritedInlineYear !== null
+                ? inheritedInlineYear
+                : defaultYear;
           let stopPlace = tok;
           const m1 = tok.match(/^(-?\d{1,4})\s*[:：]\s*(.+)$/);
           const m2 = !m1 ? tok.match(/^(.+?)\s*[:：]\s*(-?\d{1,4})$/) : null;
@@ -256,10 +246,12 @@
             const y = Math.max(this.minYear, Math.min(this.maxYear, Math.round(Number(m1[1]))));
             stopYear = y === 0 ? 1 : y;
             stopPlace = m1[2].trim();
+            if (!yearList.length) inheritedInlineYear = stopYear;
           } else if (m2) {
             const y = Math.max(this.minYear, Math.min(this.maxYear, Math.round(Number(m2[2]))));
             stopYear = y === 0 ? 1 : y;
             stopPlace = m2[1].trim();
+            if (!yearList.length) inheritedInlineYear = stopYear;
           }
           out.push({
             place: stopPlace,
@@ -288,10 +280,12 @@
         this._resolvePlaceCacheSnapRef = this.snapshots;
       }
       const snapFull = this.snapshots && this.snapshots.s_prc ? 1 : 0;
+      const snapTargetReady = this.snapshots && this.snapshots[targetSnapKey] ? 1 : 0;
+      const snapCount = this.snapshots ? Object.keys(this.snapshots).length : 0;
       const hasLore = this._isLoreDetailLoaded() ? 1 : 0;
       const hasEn = this._hasEnDict() ? 1 : 0;
       const hasHant = this._hasZhHant() ? 1 : 0;
-      const cacheKey = `${rawInput}\0${targetDyn ? targetDyn.key : ''}\0${targetSnapKey}\0${snapFull}\0${hasLore}\0${hasEn}\0${hasHant}`;
+      const cacheKey = `${rawInput}\0${targetDyn ? targetDyn.key : ''}\0${targetSnapKey}\0${snapFull}\0${snapTargetReady}\0${snapCount}\0${hasLore}\0${hasEn}\0${hasHant}`;
       if (this._resolvePlaceCache.has(cacheKey)) {
         const cached = this._resolvePlaceCache.get(cacheKey);
         return cached ? { ...cached } : null;
@@ -362,12 +356,25 @@
         ...this.dynasties.filter((d) => d !== targetDyn),
       ];
 
-      const passModes = isAsciiQuery
-        ? ['strict', 'folded', 'substring']
-        : ['strict', 'substring'];
-
-      // Pass 1A ('strict': apostrophe-preserving) -> Pass 1B ('folded': space/apostrophe-insensitive) -> Pass 2 ('substring')
-      for (const mode of passModes) {
+      const provEnNames = isAsciiQuery
+        ? new Set(
+            (this.provinces || [])
+              .filter((p) => p && p.title && !String(p.code).includes('_JD'))
+              .flatMap((p) => {
+                const short = p.title.replace(
+                  /(?:省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区)$/,
+                  ''
+                );
+                return [this._enDict(p.title), this._enDict(short)]
+                  .filter(Boolean)
+                  .map((s) => foldAscii(s));
+              })
+          )
+        : null;
+      const nonProvParens = (s) =>
+        extractParens(s).filter((p) => !provEnNames || !provEnNames.has(foldAscii(p)));
+      const exactModes = isAsciiQuery ? ['strict', 'folded'] : ['strict'];
+      const runCorePass = (mode, allowGazStrip = true) => {
         const isExact = mode !== 'substring';
         const isFolded = mode === 'folded';
 
@@ -426,13 +433,20 @@
                             (foldAscii(n).length >= 4 && qFold.includes(foldAscii(n)))))
                     );
             if (matched) {
+              const passYear =
+                yr !== undefined && yr !== null
+                  ? yr
+                  : p.focusYear !== undefined
+                    ? p.focusYear
+                    : this.year;
+              const loc = this._passLocation(p, passYear);
               return {
                 kind: 'pass',
                 name: p.ancientZh,
-                modern: p.modernZh || '',
-                lng: p.coord[0],
-                lat: p.coord[1],
-                coord: p.coord,
+                modern: loc.modernZh || '',
+                lng: loc.coord[0],
+                lat: loc.coord[1],
+                coord: loc.coord,
                 zoom: 2.6,
               };
             }
@@ -454,13 +468,13 @@
                 ? anc === q ||
                   (!hasQueryParens && cleanAnc === q) ||
                   mod === q ||
-                  (!hasQueryParens && cleanAnc === qStripped) ||
-                  mod === qStripped ||
+                  (allowGazStrip &&
+                    ((!hasQueryParens && cleanAnc === qStripped) || mod === qStripped)) ||
                   zhAliases.some(
                     (a) =>
                       a === q ||
                       (!hasQueryParens && stripParens(a) === q) ||
-                      (!hasQueryParens && stripParens(a) === qStripped)
+                      (allowGazStrip && !hasQueryParens && stripParens(a) === qStripped)
                   )
                 : anc.includes(q) ||
                   mod.includes(q) ||
@@ -473,7 +487,7 @@
           } else {
             const ancEnRaw = this._enDict(s.ancient || '').toLowerCase();
             const cleanAncEn = stripParens(ancEnRaw);
-            const ancParens = extractParens(ancEnRaw);
+            const ancParens = nonProvParens(ancEnRaw);
             const aliasEnCands = allowStrip
               ? (s.aliases || []).flatMap((a) => {
                   const tr = this._enDict(a || '').toLowerCase();
@@ -481,7 +495,7 @@
                   return [
                     tr,
                     !hasQueryParens ? stripParens(tr) : '',
-                    ...(!hasQueryParens && mode !== 'strict' ? extractParens(tr) : []),
+                    ...(!hasQueryParens && mode !== 'strict' ? nonProvParens(tr) : []),
                   ];
                 })
               : [];
@@ -554,8 +568,20 @@
         };
 
         // 2a. Target dynasty settlements first (preserves era-specific homonyms like 战国/西汉 江州=重庆)
-        for (const allowStrip of isExact ? [false, true] : [true]) {
-          for (const s of targetDyn.settlements || []) {
+        // Prefer settlements active at `yr` (appear/vanish) before inactive era entries.
+        const isActiveAtYr = (s) =>
+          (s.appear === undefined || yr >= s.appear) &&
+          (s.vanish === undefined || yr < s.vanish);
+        const targetSettles = targetDyn.settlements || [];
+        const activeTargetSettles = targetSettles.filter(isActiveAtYr);
+        const inactiveTargetSettles = targetSettles.filter((s) => !isActiveAtYr(s));
+        const stripModes = isExact ? [false, true] : [true];
+        for (const allowStrip of stripModes) {
+          for (const s of activeTargetSettles) {
+            const res = matchSettlement(s, allowStrip);
+            if (res) return res;
+          }
+          for (const s of inactiveTargetSettles) {
             const res = matchSettlement(s, allowStrip);
             if (res) return res;
           }
@@ -574,7 +600,7 @@
                     (n) =>
                       n === q ||
                       (!hasQueryParens && stripParens(n) === q) ||
-                      (!hasQueryParens && stripParens(n) === qStripped)
+                      (allowGazStrip && !hasQueryParens && stripParens(n) === qStripped)
                   )
                 : zhNames.some(
                     (n) =>
@@ -589,7 +615,7 @@
                   enNames.push(
                     tr,
                     !hasQueryParens ? stripParens(tr) : '',
-                    ...(!hasQueryParens && mode !== 'strict' ? extractParens(tr) : [])
+                    ...(!hasQueryParens && mode !== 'strict' ? nonProvParens(tr) : [])
                   );
                 }
               }
@@ -642,7 +668,7 @@
         }
 
         // 2c. Remaining dynasties' settlements
-        for (const allowStrip of isExact ? [false, true] : [true]) {
+        for (const allowStrip of stripModes) {
           for (const d of orderedDynasties.slice(1)) {
             for (const s of d.settlements || []) {
               const res = matchSettlement(s, allowStrip);
@@ -656,7 +682,121 @@
           const gazHit = matchGazetteer();
           if (gazHit) return gazHit;
         }
+        return null;
+      };
+
+      const allSnapKeys = [
+        targetSnapKey,
+        ...Object.keys(this.snapshots).filter((k) => k !== 'neighbors' && k !== targetSnapKey),
+      ];
+      const matchAdminSnapshot = (exact, strictTitleOnly = false) => {
+        for (const sk of allSnapKeys) {
+          const snap = this.snapshots[sk];
+          if (!snap) continue;
+          for (const item of [...(snap.prefectures || []), ...(snap.regions || [])]) {
+            if (!item.title || !item.anchor) continue;
+            const t = item.title.toLowerCase();
+            const tEn = isAsciiQuery ? this._enDict(item.title).toLowerCase() : '';
+            const tEnStripped = tEn
+              .replace(
+                /\s+(?:province|prefecture|commandery|circuit|region|protectorate|fu|zhou|jun|dao|lu)$/i,
+                ''
+              )
+              .trim();
+            const isPref = (snap.prefectures || []).includes(item);
+            const zhMatch = exact
+              ? strictTitleOnly
+                ? t === q
+                : t === q || t === qStripped
+              : t.includes(q) || t.includes(qStripped);
+            const enMatch =
+              isAsciiQuery &&
+              tEn &&
+              (exact
+                ? tEn === q ||
+                  foldAscii(tEn) === qFold ||
+                  (!strictTitleOnly &&
+                    (tEnStripped === qStripped ||
+                      (qStrippedFold.length >= 3 && foldAscii(tEnStripped) === qStrippedFold)))
+                : tEn.includes(q) ||
+                  (qFold.length >= 4 && foldAscii(tEn).includes(qFold)));
+            if (zhMatch || enMatch) {
+              return {
+                kind: isPref ? 'prefecture' : 'region',
+                name: item.title,
+                modern: '',
+                lng: item.anchor[0],
+                lat: item.anchor[1],
+                coord: item.anchor,
+                zoom: isPref ? 2.4 : 2.0,
+              };
+            }
+          }
+        }
+        return null;
+      };
+      const matchProvince = (exact) => {
+        for (const prov of this.provinces || []) {
+          if (!prov.hub || String(prov.code).includes('_JD')) continue;
+          const pt = prov.title.toLowerCase();
+          const ptShort = prov.title
+            .replace(/(?:省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区)$/, '')
+            .toLowerCase();
+          const ptEn = isAsciiQuery
+            ? (this._enDict(prov.title) || this._enDict(ptShort) || '').toLowerCase()
+            : '';
+          const zhMatch = exact
+            ? pt === q || ptShort === q
+            : pt === q || pt.includes(q) || pt.includes(qStripped);
+          const enMatch =
+            isAsciiQuery &&
+            ptEn &&
+            (exact
+              ? ptEn === q ||
+                ptEn === qStripped ||
+                foldAscii(ptEn) === qFold ||
+                (qStrippedFold.length >= 2 && foldAscii(ptEn) === qStrippedFold)
+              : ptEn === q ||
+                ptEn === qStripped ||
+                foldAscii(ptEn) === qFold ||
+                foldAscii(ptEn) === qStrippedFold ||
+                ptEn.includes(qStripped));
+          if (zhMatch || enMatch) {
+            return {
+              kind: 'province',
+              name: prov.title,
+              modern: prov.title,
+              lng: prov.hub[0],
+              lat: prov.hub[1],
+              coord: prov.hub,
+              zoom: 2.0,
+            };
+          }
+        }
+        return null;
+      };
+
+      const hasAdminSuffix = /(?:省|道|路|郡|府|州|自治区|特别行政区)$/.test(raw);
+      // Pass 1A ('strict') & 1B ('folded') across passes/settlements/gazetteer.
+      // When query has an explicit macro-admin suffix (e.g. 河东道/雁门郡/海南省), avoid stripping it in gazetteer before checking exact prefectures/regions/provinces.
+      for (const mode of exactModes) {
+        const hit = runCorePass(mode, !hasAdminSuffix);
+        if (hit) return hit;
       }
+      // Exact Prefecture/Macro-Region & Modern Province checks before any substring fallback.
+      const exactAdminHit = matchAdminSnapshot(true, true) || matchAdminSnapshot(true, false);
+      if (exactAdminHit) return exactAdminHit;
+      const exactProvHit = matchProvince(true);
+      if (exactProvHit) return exactProvHit;
+      if (hasAdminSuffix) {
+        for (const mode of exactModes) {
+          const hit = runCorePass(mode, true);
+          if (hit) return hit;
+        }
+      }
+      // Pass 2: Substring fallback across passes/settlements/gazetteer
+      const subHit = runCorePass('substring', true);
+      if (subHit) return subHit;
 
       // 3. Curated Historical Journey stops
       for (const j of HistoricalAtlasController.HISTORICAL_JOURNEYS) {
@@ -771,85 +911,13 @@
         }
       }
 
-      // 5. Prefectures & Macro Regions across snapshots (preferring target dynasty snapshot)
-      const allSnapKeys = [
-        targetSnapKey,
-        ...Object.keys(this.snapshots).filter((k) => k !== 'neighbors' && k !== targetSnapKey),
-      ];
-      for (const exact of [true, false]) {
-        for (const sk of allSnapKeys) {
-          const snap = this.snapshots[sk];
-          if (!snap) continue;
-          for (const item of [...(snap.prefectures || []), ...(snap.regions || [])]) {
-            if (!item.title || !item.anchor) continue;
-            const t = item.title.toLowerCase();
-            const tEn = isAsciiQuery ? this._enDict(item.title).toLowerCase() : '';
-            const tEnStripped = tEn
-              .replace(
-                /\s+(?:province|prefecture|commandery|circuit|region|protectorate|fu|zhou|jun|dao|lu)$/i,
-                ''
-              )
-              .trim();
-            const isPref = (snap.prefectures || []).includes(item);
-            const zhMatch = exact
-              ? t === q || t === qStripped
-              : t.includes(q) || t.includes(qStripped);
-            const enMatch =
-              isAsciiQuery &&
-              tEn &&
-              (exact
-                ? tEn === q ||
-                  tEnStripped === qStripped ||
-                  foldAscii(tEn) === qFold ||
-                  (qStrippedFold.length >= 3 && foldAscii(tEnStripped) === qStrippedFold)
-                : tEn.includes(q) ||
-                  (qFold.length >= 4 && foldAscii(tEn).includes(qFold)));
-            if (zhMatch || enMatch) {
-              return {
-                kind: isPref ? 'prefecture' : 'region',
-                name: item.title,
-                modern: '',
-                lng: item.anchor[0],
-                lat: item.anchor[1],
-                coord: item.anchor,
-                zoom: isPref ? 2.4 : 2.0,
-              };
-            }
-          }
-        }
-      }
+      // 5. Prefectures & Macro Regions substring fallback across snapshots
+      const subAdminHit = matchAdminSnapshot(false, false);
+      if (subAdminHit) return subAdminHit;
 
-      // 6. Modern Provinces
-      for (const prov of this.provinces || []) {
-        if (!prov.hub || String(prov.code).includes('_JD')) continue;
-        const pt = prov.title.toLowerCase();
-        const ptShort = prov.title
-          .replace(/(?:省|市|壮族自治区|回族自治区|维吾尔自治区|自治区|特别行政区)$/, '')
-          .toLowerCase();
-        const ptEn = isAsciiQuery
-          ? (this._enDict(prov.title) || this._enDict(ptShort) || '').toLowerCase()
-          : '';
-        const zhMatch = pt === q || pt.includes(q) || pt.includes(qStripped);
-        const enMatch =
-          isAsciiQuery &&
-          ptEn &&
-          (ptEn === q ||
-            ptEn === qStripped ||
-            foldAscii(ptEn) === qFold ||
-            foldAscii(ptEn) === qStrippedFold ||
-            ptEn.includes(qStripped));
-        if (zhMatch || enMatch) {
-          return {
-            kind: 'province',
-            name: prov.title,
-            modern: prov.title,
-            lng: prov.hub[0],
-            lat: prov.hub[1],
-            coord: prov.hub,
-            zoom: 2.0,
-          };
-        }
-      }
+      // 6. Modern Provinces substring fallback
+      const subProvHit = matchProvince(false);
+      if (subProvHit) return subProvHit;
 
       // Fallback syntax like "古名(今名)" or "古名/今名" if full string did not match
       if (/[（()/]/.test(raw)) {
@@ -869,6 +937,15 @@
     }
 
     _inspectCoord(cLng, cLat, d, snap, year = this.year) {
+      if (typeof this._resolveEraPlaceAt !== 'function') {
+        return {
+          polity: null,
+          regions: [],
+          prefectures: [],
+          modernProvince: null,
+          nearestCity: null,
+        };
+      }
       const isEn = this.locale === 'en';
       const eraHit = this._resolveEraPlaceAt(cLng, cLat, d, snap, undefined, undefined, year);
       const modernProvince = eraHit.modernLoc.inModernChina
@@ -926,7 +1003,7 @@
         cLat,
         160
       );
-      const matchedPassHit = this._findNearbyPass(cLng, cLat, 30);
+      const matchedPassHit = this._findNearbyPass(cLng, cLat, 30, year);
       const matchedPass =
         matchedPassHit && !(closestOverall && closestOverall.km < matchedPassHit.km)
           ? matchedPassHit.pass
@@ -938,7 +1015,18 @@
         eraHit.modernLoc.modernTitle,
         closestOverall
       );
-      const rawLore = this._resolvePlaceLoreBanner(cLng, cLat, matchedPass, identityModern, null);
+      const matchedPassLoc = matchedPass
+        ? matchedPassHit.loc || this._passLocation(matchedPass, year)
+        : null;
+      const rawLore = this._resolvePlaceLoreBanner(
+        cLng,
+        cLat,
+        matchedPass,
+        identityModern,
+        null,
+        year,
+        matchedPassLoc
+      );
       const lore =
         rawLore && this.locale === 'zh-tw'
           ? {
@@ -965,20 +1053,35 @@
       const trackIds = Array.from(new Set(stops.map((s) => s.trackIdx || 0)));
       const isMultiTrack = trackIds.length > 1;
 
+      const colorOfTrack = (trackIdx) => {
+        const tPos = trackIds.indexOf(trackIdx || 0);
+        return isMultiTrack ? palette[(tPos >= 0 ? tPos : 0) % palette.length] : '#9e2a2b';
+      };
+
       if (isMultiTrack) {
         for (let i = 0; i < stops.length; i++) {
           delete stops[i].convergence;
         }
         for (let i = 0; i < stops.length; i++) {
-          for (let j = i + 1; j < stops.length; j++) {
-            if ((stops[i].trackIdx || 0) === (stops[j].trackIdx || 0)) continue;
+          const peerList = [];
+          for (let j = 0; j < stops.length; j++) {
+            if (i === j || (stops[i].trackIdx || 0) === (stops[j].trackIdx || 0)) continue;
             const km = this.projector.greatCircleKm(stops[i].coord, stops[j].coord);
             if (km <= 45) {
-              const colorI = palette[(stops[i].trackIdx || 0) % palette.length];
-              const colorJ = palette[(stops[j].trackIdx || 0) % palette.length];
-              stops[i].convergence = { peerIdx: j, peerColor: colorJ, km };
-              stops[j].convergence = { peerIdx: i, peerColor: colorI, km };
+              peerList.push({
+                peerIdx: j,
+                peerColor: colorOfTrack(stops[j].trackIdx),
+                km,
+              });
             }
+          }
+          if (peerList.length) {
+            stops[i].convergence = {
+              peerIdx: peerList[0].peerIdx,
+              peerColor: peerList[0].peerColor,
+              km: peerList[0].km,
+              peers: peerList,
+            };
           }
         }
       }
@@ -1008,6 +1111,7 @@
 
       const isMultiYear = new Set(stops.map((s) => s.year)).size > 1;
       const screenCoords = stops.map((st) => this.projector.toScreen(st.lng, st.lat));
+      const renderedStopIdxs = new Set();
       stops.forEach((st, idx) => {
         const [sx, sy] = screenCoords[idx];
         if (sx < minX) minX = sx;
@@ -1015,16 +1119,24 @@
         if (sy < minY) minY = sy;
         if (sy > maxY) maxY = sy;
 
-        const peerIdx = st.convergence ? st.convergence.peerIdx : undefined;
-        const isCoLocatedPeer =
-          isMultiTrack &&
-          peerIdx !== undefined &&
-          screenCoords[peerIdx] &&
-          Math.hypot(sx - screenCoords[peerIdx][0], sy - screenCoords[peerIdx][1]) < 18;
-        if (isCoLocatedPeer && idx > peerIdx) return;
+        if (renderedStopIdxs.has(idx)) return;
+        const coLocatedPeers =
+          isMultiTrack && st.convergence && Array.isArray(st.convergence.peers)
+            ? st.convergence.peers.filter(
+                (p) =>
+                  !renderedStopIdxs.has(p.peerIdx) &&
+                  screenCoords[p.peerIdx] &&
+                  Math.hypot(sx - screenCoords[p.peerIdx][0], sy - screenCoords[p.peerIdx][1]) < 18
+              )
+            : [];
+        const isCoLocatedPeer = coLocatedPeers.length > 0;
+        renderedStopIdxs.add(idx);
+        const coLocatedPeerIdxs = coLocatedPeers.map((p) => {
+          renderedStopIdxs.add(p.peerIdx);
+          return p.peerIdx;
+        });
 
-        const tPos = trackIds.indexOf(st.trackIdx || 0);
-        const routeColor = isMultiTrack ? palette[tPos % palette.length] : '#9e2a2b';
+        const routeColor = colorOfTrack(st.trackIdx);
         const isTrackEnd =
           idx === 0 ||
           idx === stops.length - 1 ||
@@ -1032,7 +1144,7 @@
           (stops[idx + 1] && (stops[idx + 1].trackIdx || 0) !== (st.trackIdx || 0));
         const isHighlighted =
           this.customRouteStopIdx >= 0
-            ? idx === this.customRouteStopIdx || (isCoLocatedPeer && peerIdx === this.customRouteStopIdx)
+            ? idx === this.customRouteStopIdx || coLocatedPeerIdxs.includes(this.customRouteStopIdx)
             : isTrackEnd || Boolean(st.convergence);
         const convCls = isCoLocatedPeer ? ' is-intersect' : '';
         const g = this._svgNode(
@@ -1048,19 +1160,29 @@
         g.style.color = routeColor;
 
         if (isCoLocatedPeer) {
-          const peerStop = stops[peerIdx];
-          const c0 = routeColor;
-          const c1 = st.convergence.peerColor || '#1d5a7b';
-          const n0 = String(st.trackStepNum || idx + 1);
-          const n1 = String((peerStop && peerStop.trackStepNum) || peerIdx + 1);
+          const members = [
+            { color: routeColor, num: String(st.trackStepNum || idx + 1) },
+            ...coLocatedPeers.map((p) => {
+              const peerStop = stops[p.peerIdx];
+              return {
+                color: p.peerColor || '#1d5a7b',
+                num: String((peerStop && peerStop.trackStepNum) || p.peerIdx + 1),
+              };
+            }),
+          ];
+          const spacing = 10.4;
+          const pillW = Number((14.6 + (members.length - 1) * spacing).toFixed(1));
+          const pillX = Number((-pillW * 0.5).toFixed(1));
           if (isHighlighted) {
+            const pulseW = Number((pillW + 6).toFixed(1));
+            const pulseX = Number((-pulseW * 0.5).toFixed(1));
             this._svgNode(
               'rect',
               {
                 class: 'jn-pulse jn-pulse-pill',
-                x: '-15.5',
+                x: String(pulseX),
                 y: '-10.5',
-                width: '31',
+                width: String(pulseW),
                 height: '21',
                 rx: '10.5',
               },
@@ -1071,20 +1193,21 @@
             'rect',
             {
               class: 'jn-meet-pill',
-              x: '-12.5',
+              x: String(pillX),
               y: '-7.6',
-              width: '25',
+              width: String(pillW),
               height: '15.2',
               rx: '7.6',
             },
             g
           );
-          this._svgNode('circle', { class: 'jn-meet-dot', cx: '-5.2', cy: '0', r: '5.5', fill: c0 }, g);
-          const t0 = this._svgNode('text', { class: 'jn-num', x: '-5.2', y: '0.5' }, g);
-          t0.textContent = n0;
-          this._svgNode('circle', { class: 'jn-meet-dot', cx: '5.2', cy: '0', r: '5.5', fill: c1 }, g);
-          const t1 = this._svgNode('text', { class: 'jn-num', x: '5.2', y: '0.5' }, g);
-          t1.textContent = n1;
+          const startX = -((members.length - 1) * spacing) * 0.5;
+          members.forEach((mem, mIdx) => {
+            const cx = String(Number((startX + mIdx * spacing).toFixed(1)));
+            this._svgNode('circle', { class: 'jn-meet-dot', cx, cy: '0', r: '5.5', fill: mem.color }, g);
+            const tNode = this._svgNode('text', { class: 'jn-num', x: cx, y: '0.5' }, g);
+            tNode.textContent = mem.num;
+          });
         } else {
           if (isHighlighted) {
             this._svgNode('circle', { class: 'jn-pulse', r: 11.2 }, g);
@@ -1098,7 +1221,7 @@
         let nearestDist = Infinity;
         let nearestDy = 0;
         for (let k = 0; k < stops.length; k++) {
-          if (k === idx || (isCoLocatedPeer && k === peerIdx)) continue;
+          if (k === idx || coLocatedPeerIdxs.includes(k)) continue;
           const [ksx, ksy] = screenCoords[k];
           const d = Math.hypot(sx - ksx, sy - ksy);
           if (d < nearestDist) {
@@ -1135,11 +1258,19 @@
 
     _renderCustomRoute(stops, explicitZoom) {
       if (!this.grpJourney || !Array.isArray(stops) || stops.length < 2) return;
-      if (this.challenge) this.stopChallenge(true);
+      if (this.challenge) {
+        this.stopChallenge(true);
+        if (this._paneAutoCollapsed && typeof this._syncImmersivePaneState === 'function') {
+          this._syncImmersivePaneState();
+        }
+      }
       if (this.mobileChronicleOpen && this._isMobileViewport()) {
         this.toggleMobileChronicle(false);
       }
       this.closeMilestoneBalloon();
+      if (this.activeCorridorFocus && typeof this.clearCorridorFocus === 'function') {
+        this.clearCorridorFocus();
+      }
       if (this.activeCustomRoute !== stops) {
         this.closeGenealogyCard();
         this.customRouteStopIdx = -1;
@@ -1177,6 +1308,7 @@
           ? 1000 / Math.max(1, Math.min(8, Number(explicitZoom)))
           : Math.max(260, Math.min(1380, spanW));
         const h = w * aspect;
+        if (typeof this._cancelCameraAnimation === 'function') this._cancelCameraAnimation();
         this.camera = {
           x: cx - w * 0.5,
           y: cy - h * midFrac,
@@ -1193,6 +1325,7 @@
         : Math.max(260, Math.min(920, spanW));
       const h = w * aspect;
       const offsetY = h * 0.05;
+      if (typeof this._cancelCameraAnimation === 'function') this._cancelCameraAnimation();
       this.camera = {
         x: Math.max(-140, Math.min(1000 - w + 140, cx - w * 0.5)),
         y: Math.max(-100, Math.min(700 - h + 120, cy - h * 0.5 + offsetY)),
@@ -1203,20 +1336,38 @@
       this._applyCamera(true);
     }
 
-    inspect({ year, place, lng, lat, zoom, person, stop } = {}) {
+    _inspectPersonSpan(profile) {
+      const unknown = String(profile.key || '').startsWith('adhoc_')
+        ? 'both' : profile.spanUnknown;
+      return [0, 1].map((i) => {
+        const year = profile.span && profile.span[i];
+        return unknown === 'both' || unknown === (i ? 'death' : 'birth') || !Number.isFinite(year)
+          ? null : year;
+      });
+    }
+
+    inspect({ year, place, lng, lat, zoom, person, stop, journeySources } = {}) {
+      const citationsFor = (ev) => {
+        const citations = ev.journeySourceKey && journeySources?.get(ev.journeySourceKey);
+        return citations?.length
+          ? { citations: citations.map((citation) => ({ ...citation })) }
+          : {};
+      };
       const isEn = this.locale === 'en';
       const personProfiles = person ? this._resolvePersonProfiles(person) : [];
       const personProfile = personProfiles[0] || null;
       const multiState =
-        personProfiles.length >= 2 ? this._buildPersonTracksAndEvents(personProfiles) : null;
+        personProfiles.length >= 2 && typeof this._buildPersonTracksAndEvents === 'function'
+          ? this._buildPersonTracksAndEvents(personProfiles)
+          : null;
       const personEvents = multiState
         ? multiState.events
-        : personProfile
+        : personProfile && typeof this._collectPersonEvents === 'function'
           ? this._collectPersonEvents(personProfile)
           : [];
       const stopIdx =
-        stop !== undefined && stop !== null && stop !== '' && !Number.isNaN(Number(stop))
-          ? Number(stop)
+        stop !== undefined && stop !== null && stop !== '' && Number.isFinite(Number(stop))
+          ? Math.trunc(Number(stop)) || 0
           : -1;
       const activePersonEv =
         personEvents.length > 0
@@ -1235,7 +1386,7 @@
                 key: p.key,
                 zh: this._zh(p.zh),
                 en: p.en,
-                span: p.span,
+                span: this._inspectPersonSpan(p),
               })),
               stop: stopIdx,
               totalEvents: personEvents.length,
@@ -1280,6 +1431,7 @@
                     ? ev.personEn
                     : this._zh(ev.personZh),
                 text: isEn ? ev.textEn : this._zh(ev.textZh),
+                ...citationsFor(ev),
                 ...(ev.quoteZh || ev.quoteEn
                   ? { quote: isEn ? ev.quoteEn || ev.quoteZh : this._zh(ev.quoteZh || ev.quoteEn) }
                   : {}),
@@ -1292,7 +1444,7 @@
                 en: personProfile.en,
                 courtesyZh: this._zh(personProfile.courtesyZh || ''),
                 courtesyEn: personProfile.courtesyEn || '',
-                span: personProfile.span,
+                span: this._inspectPersonSpan(personProfile),
                 stop: stopIdx,
                 totalEvents: personEvents.length,
                 events: personEvents.map((ev, i) => ({
@@ -1305,6 +1457,7 @@
                     : this._zh(ev.modernZh || ''),
                   coord: ev.coord,
                   text: isEn ? ev.textEn : this._zh(ev.textZh),
+                  ...citationsFor(ev),
                   ...(ev.quoteZh || ev.quoteEn
                     ? { quote: isEn ? ev.quoteEn || ev.quoteZh : this._zh(ev.quoteZh || ev.quoteEn) }
                     : {}),
@@ -1324,6 +1477,7 @@
       const snap = this.snapshots[snapKey] || { polities: [], regions: [], prefectures: [] };
 
       const placeTokens = this._parsePlaceTokens(place, year);
+      let partialRouteHit = null;
       if (placeTokens.length >= 2) {
         const route = [];
         let totalKm = 0;
@@ -1364,6 +1518,7 @@
         }
         if (route.length >= 2) {
           const first = route[0];
+          const firstDyn = this.dynasties[this._findDynastyIndex(first.year)] || d;
           const isMultiYear = new Set(route.map((s) => s.year)).size > 1;
           const formattedPlace = isMultiTrack
             ? Object.values(
@@ -1387,12 +1542,12 @@
           return {
             year: first.year,
             years: route.map((s) => s.year),
-            era: this.formatEraLabel(first.year, d, first.coord),
+            era: this.formatEraLabel(first.year, firstDyn, first.coord),
             dynasty: {
-              key: d.key,
-              title: isEn ? this.dynastyName(d) : this._zh(d.title),
-              seat: isEn ? this.dynastySeat(d) : this._zh(d.seat),
-              span: [d.fromYear, d.toYear],
+              key: firstDyn.key,
+              title: isEn ? this.dynastyName(firstDyn) : this._zh(firstDyn.title),
+              seat: isEn ? this.dynastySeat(firstDyn) : this._zh(firstDyn.seat),
+              span: [firstDyn.fromYear, firstDyn.toYear],
             },
             place: formattedPlace,
             coord: first.coord,
@@ -1408,17 +1563,31 @@
             url: `${basePath}?${params.toString()}`,
           };
         }
+        if (route.length === 1) partialRouteHit = route[0];
       }
 
-      const singlePlace = placeTokens.length === 1 ? placeTokens[0].place : place;
-      const singleYear = placeTokens.length === 1 ? placeTokens[0].year : yr;
+      const singlePlace = partialRouteHit
+        ? partialRouteHit.place
+        : placeTokens.length === 1
+          ? placeTokens[0].place
+          : place;
+      const singleYear = partialRouteHit
+        ? partialRouteHit.year
+        : placeTokens.length === 1
+          ? placeTokens[0].year
+          : yr;
+      const singleDyn = this.dynasties[this._findDynastyIndex(singleYear)] || d;
+      const singleSnapKey = this._resolveSnapKey(singleDyn, singleYear);
+      const singleSnap = this.snapshots[singleSnapKey] || snap;
+      const isFiniteCoordVal = (v) =>
+        v !== undefined && v !== null && String(v).trim() !== '' && Number.isFinite(Number(v));
       const hasExplicitCoord =
-        lng !== undefined &&
-        lat !== undefined &&
-        lng !== '' &&
-        lat !== '' &&
-        !Number.isNaN(Number(lng)) &&
-        !Number.isNaN(Number(lat));
+        isFiniteCoordVal(lng) &&
+        isFiniteCoordVal(lat) &&
+        Number(lng) >= -180 &&
+        Number(lng) <= 180 &&
+        Number(lat) >= -85 &&
+        Number(lat) <= 85;
       const resolved = !hasExplicitCoord && singlePlace ? this.resolvePlace(singlePlace, singleYear) : null;
       const cLng = hasExplicitCoord
         ? Number(lng)
@@ -1437,7 +1606,7 @@
       const hasCoord = cLng !== null && cLat !== null;
 
       const info = hasCoord
-        ? this._inspectCoord(cLng, cLat, d, snap, singleYear)
+        ? this._inspectCoord(cLng, cLat, singleDyn, singleSnap, singleYear)
         : {
             polity: null,
             regions: [],
@@ -1484,12 +1653,12 @@
 
       return {
         year: singleYear,
-        era: this.formatEraLabel(singleYear, d, hasCoord ? [cLng, cLat] : null),
+        era: this.formatEraLabel(singleYear, singleDyn, hasCoord ? [cLng, cLat] : null),
         dynasty: {
-          key: d.key,
-          title: isEn ? this.dynastyName(d) : this._zh(d.title),
-          seat: isEn ? this.dynastySeat(d) : this._zh(d.seat),
-          span: [d.fromYear, d.toYear],
+          key: singleDyn.key,
+          title: isEn ? this.dynastyName(singleDyn) : this._zh(singleDyn.title),
+          seat: isEn ? this.dynastySeat(singleDyn) : this._zh(singleDyn.seat),
+          span: [singleDyn.fromYear, singleDyn.toYear],
         },
         place: placeLabel || null,
         resolvedName: resolved
@@ -1519,7 +1688,8 @@
     }
 
     locate(opts = {}) {
-      const { year, place, lng, lat, zoom } = opts || {};
+      const { year, place, lng, lat, zoom, _retried = false, _seq = null } = opts || {};
+      const locateSeq = _seq !== null ? _seq : (this._locateSeq = (this._locateSeq || 0) + 1);
       const hasEnDict = this._hasEnDict();
       const needsEnDict =
         !hasEnDict && (this.locale === 'en' || (place && /[a-z]/i.test(String(place))));
@@ -1539,15 +1709,33 @@
         !this._hasZhHant() &&
         (this.locale === 'zh-tw' || hasUnresolvedCjkPlace || hasUnresolvedCjkYear);
       const needsLoreDetail = !this._isLoreDetailLoaded();
-      if (!this._fullSnapshotsLoaded || needsEnDict || needsZhHant || needsLoreDetail) {
-        Promise.all([
+      const needsGenealogy =
+        typeof this._isGenealogyLoaded === 'function' && !this._isGenealogyLoaded();
+      const needsPerson =
+        placeTokens.length >= 2 &&
+        typeof this._isPersonLoaded === 'function' &&
+        !this._isPersonLoaded();
+      if (
+        !_retried &&
+        (!this._fullSnapshotsLoaded ||
+          needsEnDict ||
+          needsZhHant ||
+          needsLoreDetail ||
+          needsGenealogy ||
+          needsPerson)
+      ) {
+        const readyPromise = Promise.all([
           this._fullSnapshotsLoaded ? Promise.resolve() : this._ensureFullSnapshots(),
           needsEnDict ? this._ensureEnglishLocale() : Promise.resolve(),
           needsZhHant ? this._ensureZhHant() : Promise.resolve(),
           needsLoreDetail ? this._ensureLoreDetail() : Promise.resolve(),
+          needsGenealogy ? this._ensureGenealogy() : Promise.resolve(),
+          needsPerson ? this._ensurePerson() : Promise.resolve(),
         ]).then(() => {
-          this.locate(opts);
+          if (locateSeq !== this._locateSeq) return null;
+          return this.locate({ year, place, lng, lat, zoom, _retried: true, _seq: locateSeq });
         });
+        if (needsGenealogy || needsPerson || needsEnDict || needsZhHant) return readyPromise;
       }
       this.stopAutoplay();
       const initialYear = placeTokens.length
@@ -1559,6 +1747,7 @@
         this.jumpToYear(initialYear);
       }
 
+      let partialStop = null;
       if (placeTokens.length >= 2) {
         const stops = placeTokens
           .map((tok) => {
@@ -1587,21 +1776,35 @@
           this._renderCustomRoute(stops, zoom);
           return this.inspect({ year, place, zoom });
         }
+        if (stops.length === 1) {
+          partialStop = stops[0];
+          if (partialStop.year !== undefined && partialStop.year !== this.year) {
+            this.jumpToYear(partialStop.year);
+          }
+        }
       }
 
       if (this.activeCustomRoute) {
         this.clearCustomRoute();
       }
 
-      const singlePlace = placeTokens.length === 1 ? placeTokens[0].place : place;
+      const singlePlace = partialStop
+        ? partialStop.query
+        : placeTokens.length === 1
+          ? placeTokens[0].place
+          : place;
+      const isFiniteCoordVal = (v) =>
+        v !== undefined && v !== null && String(v).trim() !== '' && Number.isFinite(Number(v));
       const hasExplicitCoord =
-        lng !== undefined &&
-        lat !== undefined &&
-        lng !== '' &&
-        lat !== '' &&
-        !Number.isNaN(Number(lng)) &&
-        !Number.isNaN(Number(lat));
-      const resolved = !hasExplicitCoord && singlePlace ? this.resolvePlace(singlePlace, this.year) : null;
+        isFiniteCoordVal(lng) &&
+        isFiniteCoordVal(lat) &&
+        Number(lng) >= -180 &&
+        Number(lng) <= 180 &&
+        Number(lat) >= -85 &&
+        Number(lat) <= 85;
+      const resolved = !hasExplicitCoord
+        ? partialStop || (singlePlace ? this.resolvePlace(singlePlace, this.year) : null)
+        : null;
       const targetLng = hasExplicitCoord ? Number(lng) : resolved ? resolved.lng : null;
       const targetLat = hasExplicitCoord ? Number(lat) : resolved ? resolved.lat : null;
 
@@ -1617,6 +1820,7 @@
         const isDesktop = typeof window === 'undefined' || window.innerWidth > 900 || Boolean(this.embed);
         const xFrac = isDesktop ? 0.36 : 0.5;
         const yFrac = isDesktop ? 0.48 : 0.21;
+        if (typeof this._cancelCameraAnimation === 'function') this._cancelCameraAnimation();
         this.camera = { x: tx - w * xFrac, y: ty - h * yFrac, w, h, zoom: z };
         this._applyCamera();
         this.closeMilestoneBalloon();
@@ -1637,441 +1841,25 @@
         const pinLabel = useResolvedZh
           ? resolved.name
           : rawTrim || (resolved ? resolved.name : '');
-        this.openGenealogyAt(targetLng, targetLat, pinLabel);
-      } else if (zoom !== undefined && zoom !== null && zoom !== '' && !Number.isNaN(Number(zoom))) {
+        this._openGenealogy(targetLng, targetLat, pinLabel);
+      } else if (zoom !== undefined && zoom !== null && String(zoom).trim() !== '' && Number.isFinite(Number(zoom))) {
         const z = Math.max(1, Math.min(8, Number(zoom)));
         const w = 1000 / z;
-        const h = 700 / z;
-        this.camera = { ...this.camera, w, h, zoom: z };
+        const h = w * this._getViewportAspect();
+        const x = this.camera.x + (this.camera.w - w) * 0.5;
+        const y = this.camera.y + (this.camera.h - h) * 0.5;
+        if (typeof this._cancelCameraAnimation === 'function') this._cancelCameraAnimation();
+        this.camera = { x, y, w, h, zoom: z };
         this._applyCamera();
       }
 
       return this.inspect({
         year: this.year,
         place: singlePlace,
-        lng: targetLng !== null ? targetLng : undefined,
-        lat: targetLat !== null ? targetLat : undefined,
+        lng: hasExplicitCoord ? Number(lng) : undefined,
+        lat: hasExplicitCoord ? Number(lat) : undefined,
         zoom,
       });
-    }
-
-    // Indices of the prefectures that a ?hover= value names. Rules run from strictest to
-    // loosest and the first rule that matches anything decides, so an exact name always wins:
-    // the English name as displayed; the same name ignoring spacing and punctuation
-    // ("Jiangzhou" for "Jiang Zhou"); the name without its administrative suffix ("Yingtian
-    // Prefecture" or "Yingtian Pref." for "Yingtian Fu"); then the Chinese name without its
-    // suffix ("应天" for "应天府"). Toneless pinyin is ambiguous (绛州 and 江州 are both
-    // "Jiang Zhou" in 1102), so several indices can come back; the caller picks by location.
-    _matchPrefectureNames(query, zhTitles) {
-      const q = String(query || '').trim();
-      if (!q) return [];
-      const bare = (s) =>
-        String(s || '')
-          .toLowerCase()
-          .replace(/\s*[（(][^）)]*[）)]\s*$/, '')
-          .trim();
-      const compact = (s) => bare(s).replace(/['’‘`\-_.\s]+/g, '');
-      const stem = (s) =>
-        compact(
-          bare(s).replace(/\s+(?:prefecture|pref\.?|commandery|circuit|province|fu|zhou|jun)$/, '')
-        );
-      const zhStem = (s) => String(s || '').replace(/(?:州|府|郡|道|路)$/, '');
-      const en = zhTitles.map((zh) => (zh ? this._enDict(zh) : ''));
-      const qLower = q.toLowerCase();
-      const qCompact = compact(q);
-      const qStem = stem(q);
-      const qZhStem = zhStem(q);
-      const rules = [
-        (i) => en[i].toLowerCase() === qLower,
-        (i) => qCompact.length >= 2 && compact(en[i]) === qCompact,
-        (i) => qStem.length >= 2 && stem(en[i]) === qStem,
-        (i) => zhStem(zhTitles[i]) === qZhStem,
-      ];
-      for (const matches of rules) {
-        const hits = [];
-        zhTitles.forEach((zh, i) => {
-          if (zh && matches(i)) hits.push(i);
-        });
-        if (hits.length) return hits;
-      }
-      return [];
-    }
-
-    _restoreFromQuery(opts = null) {
-      const skipLinkedYearJump = Boolean(opts && opts.skipLinkedYearJump);
-      const q = new URLSearchParams(location.search);
-      if (
-        q.has('year') ||
-        q.has('place') ||
-        (q.has('lng') && q.has('lat')) ||
-        q.has('person') ||
-        q.has('event') ||
-        q.has('journey')
-      ) {
-        this.lastRenderedSnap = null;
-        if (this.grpGhostDiff) this.grpGhostDiff.innerHTML = '';
-      }
-      // Person/event/journey slugs are ASCII Pinyin keys resolved from lore_core.js;
-      // only place, hover, and quick-search queries need the English dictionary for Latin terms.
-      const enQueryBag = `${q.get('place') || ''} ${q.get('hover') || ''} ${q.get('q') || ''}`;
-      const needsEn = this.locale === 'en' || /[a-z]/i.test(enQueryBag);
-      const rawPlaceQ = q.get('place') || '';
-      const rawYearQ = q.get('year') || '';
-      const rawPersonQ = `${q.get('person') || ''},${q.get('event') || ''},${q.get('journey') || ''}`;
-      const hasUnresolvedCjkPlace =
-        /[\u4e00-\u9fff]/.test(rawPlaceQ) &&
-        (() => {
-          const toks = this._parsePlaceTokens(rawPlaceQ, q.has('year') ? rawYearQ : undefined);
-          return (
-            !toks.length ||
-            toks.some((t) => {
-              const r = this.resolvePlace(t.place, t.year);
-              return !r || (r.name !== t.place && r.modern !== t.place);
-            })
-          );
-        })();
-      const hasUnresolvedCjkYear =
-        /[\u4e00-\u9fff]/.test(rawYearQ) && !this._parseYearList(rawYearQ).length;
-      const hasUnresolvedCjkPerson =
-        /[\u4e00-\u9fff]/.test(rawPersonQ) &&
-        rawPersonQ
-          .split(/[,，]+/)
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .some((tok) => {
-            if (!/[\u4e00-\u9fff]/.test(tok)) return false;
-            const p = this._resolvePersonProfile(tok);
-            return !p || p.zh !== tok;
-          });
-      const needsHant =
-        this.locale === 'zh-tw' ||
-        /[\u4e00-\u9fff]/.test(`${q.get('hover') || ''} ${q.get('q') || ''}`) ||
-        hasUnresolvedCjkPlace ||
-        hasUnresolvedCjkYear ||
-        hasUnresolvedCjkPerson;
-      const linkedDynastyKeys = [];
-      const rawPersonParam = q.has('person') && !q.has('event') ? (q.get('person') || '').trim() : '';
-      const hasMultiPerson = /[,，]/.test(rawPersonParam);
-      if (
-        !q.has('q') &&
-        !q.has('polity') &&
-        !q.has('trace') &&
-        !hasMultiPerson &&
-        (!q.has('place') || q.has('year')) &&
-        Array.isArray(this.dynasties)
-      ) {
-        let canUseChunks = true;
-        if (q.has('year')) {
-          const yList = this._parseYearList(q.get('year') || '');
-          if (!yList.length) {
-            canUseChunks = false;
-          } else {
-            for (const y of yList) {
-              const d = this.dynasties[this._findDynastyIndex(y)];
-              if (d && d.key && !linkedDynastyKeys.includes(d.key)) {
-                linkedDynastyKeys.push(d.key);
-              }
-            }
-          }
-        }
-        const singlePersonOrEvent = q.has('event')
-          ? (q.get('event') || '').trim()
-          : rawPersonParam;
-        if (canUseChunks && singlePersonOrEvent) {
-          const prof = this._resolvePersonProfile(singlePersonOrEvent);
-          if (prof && prof.dynastyKey) {
-            if (!linkedDynastyKeys.includes(prof.dynastyKey)) {
-              linkedDynastyKeys.push(prof.dynastyKey);
-            }
-          } else {
-            canUseChunks = false;
-          }
-        }
-        if (!canUseChunks || linkedDynastyKeys.includes('prc')) {
-          linkedDynastyKeys.length = 0;
-        }
-      }
-      const afterFullSnapshots = (fn, delayMs = 0) => {
-        const run = () => setTimeout(fn, delayMs);
-        const tasks = [];
-        let snapshotsReady = null;
-        if (!this._fullSnapshotsLoaded && typeof window !== 'undefined') {
-          snapshotsReady =
-            linkedDynastyKeys.length > 0 && typeof this._ensureDynastySnapshots === 'function'
-              ? Promise.all(linkedDynastyKeys.map((dk) => this._ensureDynastySnapshots(dk)))
-              : this._ensureFullSnapshots();
-        }
-        if (snapshotsReady) tasks.push(snapshotsReady);
-        if (!this._isLoreDetailLoaded() && typeof window !== 'undefined') {
-          // A plain ?year= link shows nothing from the lore bundle: let the borders download first.
-          const bordersFirst =
-            snapshotsReady &&
-            this._deferredLoadsHeld &&
-            !['q', 'person', 'event', 'journey', 'trace', 'hover', 'place', 'lng'].some((k) => q.has(k));
-          tasks.push(bordersFirst ? snapshotsReady.then(() => this._ensureLoreDetail()) : this._ensureLoreDetail());
-        }
-        if (needsEn && typeof window !== 'undefined' && !this._hasEnDict()) {
-          tasks.push(this._ensureEnglishLocale());
-        }
-        if (needsHant && typeof window !== 'undefined' && !this._hasZhHant()) {
-          tasks.push(this._ensureZhHant());
-        }
-        if (!tasks.length) {
-          run();
-        } else {
-          Promise.all(tasks).then(run);
-        }
-      };
-      if (q.has('q')) {
-        const rawQ = (q.get('q') || '').trim();
-        if (rawQ) {
-          const inp = this._id('inp-map-search');
-          if (inp) inp.value = rawQ;
-          const pinyinReady = this._canMatchEventPinyin(this._eventPinyinQuery(rawQ))
-            ? this._ensureEventPinyin()
-            : Promise.resolve();
-          afterFullSnapshots(() => {
-            pinyinReady.then(() => {
-              if (inp && inp.value.trim() !== rawQ) return;
-              const hits = this._queryQuickSearch(rawQ);
-              if (hits && hits.length) this._selectSearchResult(hits[0]);
-            });
-          }, 80);
-        }
-      }
-      if (q.has('terrain')) {
-        const tv = q.get('terrain');
-        this.toggleTerrainMode(tv !== '0' && tv !== 'false');
-      }
-      if (q.has('place') || (q.has('lng') && q.has('lat'))) {
-        this.locate({
-          year: q.has('year') ? q.get('year') : undefined,
-          place: q.get('place') || '',
-          lng: q.has('lng') ? Number(q.get('lng')) : undefined,
-          lat: q.has('lat') ? Number(q.get('lat')) : undefined,
-          zoom: q.has('zoom') ? Number(q.get('zoom')) : undefined,
-        });
-      } else {
-        let traceParts = null;
-        if (q.has('trace')) {
-          const parts = (q.get('trace') || '').split(',').map(Number);
-          if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
-            traceParts = parts;
-            this.activeTrace = [parts[0], parts[1]];
-          }
-        }
-        if (q.has('year')) {
-          const rawYr = q.get('year') || '';
-          const yList = this._parseYearList(rawYr);
-          if (yList.length) {
-            if (!skipLinkedYearJump || yList[0] !== this.year) {
-              this.jumpToYear(yList[0]);
-            }
-          } else if (/[\u4e00-\u9fff]/.test(rawYr) && !this._hasZhHant()) {
-            this._ensureZhHant().then(() => {
-              const retryList = this._parseYearList(rawYr);
-              if (retryList.length) this.jumpToYear(retryList[0]);
-            });
-          }
-        }
-        if (traceParts) {
-          afterFullSnapshots(() => {
-            this.openGenealogyAt(traceParts[0], traceParts[1]);
-          });
-        }
-        if (q.has('zoom') || q.has('center')) {
-          const z = Math.max(1, Math.min(8, Number(q.get('zoom')) || this.camera.zoom));
-          const w = 1000 / z;
-          const h = 700 / z;
-          let x = this.camera.x;
-          let y = this.camera.y;
-          if (q.has('center')) {
-            const [lng, lat] = q.get('center').split(',').map(Number);
-            if (!Number.isNaN(lng) && !Number.isNaN(lat)) {
-              const [tx, ty] = this.projector.toScreen(lng, lat);
-              x = tx - w * 0.5;
-              y = ty - h * 0.5;
-            }
-          }
-          this.camera = { x, y, w, h, zoom: z };
-          this._applyCamera();
-        }
-      }
-      if (
-        q.has('year') ||
-        q.has('place') ||
-        (q.has('lng') && q.has('lat')) ||
-        q.has('person') ||
-        q.has('event') ||
-        q.has('journey')
-      ) {
-        afterFullSnapshots(() => {
-          if (typeof document === 'undefined' || !document.body || !document.createElement) return;
-          let node = this._id('atlas-inspect-json');
-          if (!node) {
-            node = document.createElement('script');
-            node.id = 'atlas-inspect-json';
-            node.type = 'application/json';
-            document.body.appendChild(node);
-          }
-          node.textContent = JSON.stringify(
-            this.inspect({
-              year: q.has('year') ? q.get('year') : undefined,
-              place: q.get('place') || '',
-              lng: q.has('lng') ? Number(q.get('lng')) : undefined,
-              lat: q.has('lat') ? Number(q.get('lat')) : undefined,
-              zoom: q.has('zoom') ? Number(q.get('zoom')) : undefined,
-              person: q.get('person') || q.get('event') || q.get('journey') || undefined,
-              stop: q.has('stop') ? Number(q.get('stop')) : undefined,
-            })
-          );
-        }, 40);
-      }
-      if (q.has('hover')) {
-        const targetPref = q.get('hover');
-        this.closeMilestoneBalloon();
-        afterFullSnapshots(() => {
-          this.closeMilestoneBalloon();
-          if (this._deferredPrefectureSnap) {
-            const prefChk = this._id('chk-prefectures');
-            if (prefChk) prefChk.checked = true;
-            if (this.grpPrefectures && this.grpPrefectures.classList) {
-              this.grpPrefectures.classList.remove('is-hidden');
-            }
-            if (this.grpRegionLabels && this.grpRegionLabels.classList) {
-              this.grpRegionLabels.classList.remove('is-hidden');
-            }
-            this._materializeDeferredPrefectures();
-            this._rescaleSvgTypography();
-          }
-          let matches = Array.from(
-            this.grpPrefectures.querySelectorAll(
-              `.prefecture-shape[data-pref-title="${CSS.escape(targetPref)}"]`
-            )
-          );
-          if (!matches.length && targetPref) {
-            const shapes = Array.from(this.grpPrefectures.querySelectorAll('.prefecture-shape'));
-            matches = this._matchPrefectureNames(
-              targetPref,
-              shapes.map((node) => (node.dataset && node.dataset.prefTitle) || '')
-            ).map((i) => shapes[i]);
-          }
-          let el = matches[0] || null;
-          if (matches.length > 1) {
-            // Same name more than once in this year: take the one nearest the linked place.
-            const spot = q.has('place')
-              ? this.resolvePlace((q.get('place') || '').split(/[,，]/)[0], this.year)
-              : q.has('lng') && q.has('lat')
-                ? { lng: Number(q.get('lng')), lat: Number(q.get('lat')) }
-                : null;
-            if (spot && Number.isFinite(spot.lng) && Number.isFinite(spot.lat)) {
-              const [sx, sy] = this.projector.toScreen(spot.lng, spot.lat);
-              let bestDist = Infinity;
-              for (const node of matches) {
-                const box = node.getBBox();
-                const dist = Math.hypot(box.x + box.width / 2 - sx, box.y + box.height / 2 - sy);
-                if (dist < bestDist) {
-                  bestDist = dist;
-                  el = node;
-                }
-              }
-            }
-          }
-          if (el) {
-            this._setHoveredPrefecture(el);
-            const box = el.getBoundingClientRect();
-            const cx = box.left + box.width * 0.55;
-            const cy = box.top + box.height * 0.45;
-            const cur = this.dynasties[this.dynastyIdx];
-            const snapKey = this._resolveSnapKey(cur, this.year);
-            const snap = this.snapshots[snapKey] || {};
-            const mainPol = (snap.polities || []).find((p) => p.role === 'main') || (snap.polities || [])[0];
-            let provName = '';
-            const stack = document.elementsFromPoint(cx, cy);
-            const polEl = stack.find(
-              (node) => node.dataset && node.dataset.polityTitle && node.dataset.polityRole !== 'neighbor'
-            );
-            const resolvedPolTitle = (polEl && polEl.dataset.polityTitle) || (mainPol && mainPol.title) || '';
-            const provEl = stack.find((node) => node.dataset && node.dataset.provTitle);
-            if (provEl) provName = provEl.dataset.provTitle;
-            const pName = this.trTerm(el.dataset.prefTitle);
-            const pCat = el.dataset.prefCategory;
-            const pEmigre = pCat === '侨州' || pCat === '侨郡';
-            const lines = [
-              `<b>${
-                this.locale === 'en'
-                  ? pName + (pEmigre ? ' (Emigre)' : '')
-                  : pName + (pCat && !pName.endsWith(pCat) ? '（' + pCat + '）' : '')
-              }</b>`,
-            ];
-            if (resolvedPolTitle) {
-              lines.push(
-                `<div class="tt-sub">${this.uiStr('belongs_to', '属 ')}${this.trTerm(resolvedPolTitle)}</div>`
-              );
-            }
-            if (provName) {
-              lines.push(
-                `<div class="tt-sub">${this.uiStr('now_prov', '今：')}${this.trTerm(provName)}</div>`
-              );
-            }
-            this._showHoverTip({ clientX: cx, clientY: cy }, lines.join(''));
-          }
-        }, 120);
-      }
-      if (q.has('quiz')) {
-        this._paneAutoCollapsed = true;
-        this.toggleChroniclePane(true);
-        setTimeout(() => this._openChallenge({ preferCurrentDynasty: q.has('year') }), 120);
-      }
-      if (q.has('person')) {
-        const rawP = (q.get('person') || '').trim();
-        const evIdx = q.has('stop') ? Number(q.get('stop')) : -1;
-        if (rawP) {
-          afterFullSnapshots(() => {
-            this.openPersonChronicle(rawP, Number.isNaN(evIdx) ? -1 : evIdx);
-          });
-        }
-      }
-      if (q.has('event')) {
-        const rawEv = (q.get('event') || '').trim();
-        const evIdx = q.has('stop') ? Number(q.get('stop')) : -1;
-        if (rawEv) {
-          afterFullSnapshots(() => {
-            this.openPersonChronicle(rawEv, Number.isNaN(evIdx) ? -1 : evIdx);
-          });
-        }
-      }
-      if (q.has('journey')) {
-        const jKey = (q.get('journey') || '').trim();
-        const stopIdx = q.has('stop') ? Number(q.get('stop')) : -1;
-        if (jKey) {
-          afterFullSnapshots(() => {
-            this.openJourneyAsPerson(jKey, Number.isNaN(stopIdx) ? -1 : stopIdx);
-          });
-        }
-      }
-      if (q.has('polity')) {
-        const pKey = (q.get('polity') || '').trim();
-        if (pKey) afterFullSnapshots(() => this.openPolityByKey(pKey));
-      }
-      if (q.has('layers')) {
-        setTimeout(() => {
-          const btn = this._id('act-layers-menu');
-          if (btn) btn.click();
-        }, 120);
-      }
-      if (q.has('mob_chron')) {
-        setTimeout(() => this.toggleMobileChronicle(true), 120);
-      }
-      if (q.has('mob_leg')) {
-        setTimeout(() => {
-          const btn = this.mapKey && this.mapKey.querySelector('.key-mobile-toggle');
-          if (btn) btn.click();
-        }, 120);
-      }
-      this._armUrlSync(
-        ['year', 'polity', 'person', 'event', 'journey', 'trace', 'place', 'lng', 'q'].some((k) => q.has(k))
-      );
     }
 
     _registerWebMcpTools() {
@@ -2122,7 +1910,17 @@
             applyOptionalLang(args.lang);
             await this._ensureFullSnapshots();
             await this._ensureLoreDetail();
-            if (this.locale === 'en') await this._ensureEnglishLocale();
+            if (typeof this._ensureGenealogy === 'function') await this._ensureGenealogy();
+            if (
+              args.place &&
+              /[,;，；\n\t]|->|→/.test(String(args.place)) &&
+              typeof this._ensurePerson === 'function'
+            ) {
+              await this._ensurePerson();
+            }
+            if (this.locale === 'en' || (args.place && /[a-z]/i.test(String(args.place)))) {
+              await this._ensureEnglishLocale();
+            }
             if (this.locale === 'zh-tw' || !this._hasZhHant()) await this._ensureZhHant();
             return this.locate({
               year: args.year,
@@ -2167,7 +1965,11 @@
             applyOptionalLang(args.lang);
             await this._ensureFullSnapshots();
             await this._ensureLoreDetail();
-            if (this.locale === 'en') await this._ensureEnglishLocale();
+            if (typeof this._ensureGenealogy === 'function') await this._ensureGenealogy();
+            if (args.person && typeof this._ensurePerson === 'function') await this._ensurePerson();
+            if (this.locale === 'en' || (args.place && /[a-z]/i.test(String(args.place)))) {
+              await this._ensureEnglishLocale();
+            }
             if (this.locale === 'zh-tw' || !this._hasZhHant()) await this._ensureZhHant();
             return this.inspect({
               year: args.year,
@@ -2205,10 +2007,17 @@
             applyOptionalLang(args.lang);
             await this._ensureFullSnapshots();
             await this._ensureLoreDetail();
-            if (this.locale === 'en') await this._ensureEnglishLocale();
+            if (typeof this._ensureGenealogy === 'function') await this._ensureGenealogy();
+            if (typeof this._ensurePerson === 'function') await this._ensurePerson();
+            if (this.locale === 'en') {
+              await this._ensureEnglishLocale();
+            }
             if (this.locale === 'zh-tw' || !this._hasZhHant()) await this._ensureZhHant();
-            const stopIdx = typeof args.stop === 'number' ? args.stop : -1;
-            this.openPersonChronicle(args.person, stopIdx);
+            const stopIdx =
+              typeof args.stop === 'number' && Number.isFinite(args.stop)
+                ? Math.trunc(args.stop) || 0
+                : -1;
+            this._openPerson(args.person, stopIdx);
             return this.inspect({
               person: args.person,
               stop: stopIdx >= 0 ? stopIdx : undefined,

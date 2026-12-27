@@ -8,9 +8,9 @@
     "polities": [
       "s_tang_a2/唐",
       "安西都护府",
-      "燕然（安北）都护府",
-      "s_tang_a1b/吐谷浑（唐册封诺曷钵）",
-      "中天竺（王玄策破敌）",
+      "燕然都护府",
+      "s_tang_a1b/吐谷浑",
+      "中天竺",
       "s_tang_a1b/吐蕃",
       "s_tang_a0/六诏",
       "s_tang_a0/西突厥",
@@ -20,7 +20,7 @@
       "s_tang_0/堕罗钵底",
       "s_tang_a0/真腊",
       "s_tang_0/印度诸邦",
-      "s_tang_0/波罗王朝",
+      "s_tang_0/东印度诸邦",
       "s_tang_0/高句丽",
       "s_sui_a/大和（日本）",
       "s_sui_a/阿曼",
@@ -39,18 +39,18 @@
     "regionRef": "s_tang_a2",
     "regions": [
       "s_tang_a1/关内道",
-      "s_tang_0/河南道",
+      "s_tang_a1/河南道",
       "s_tang_a1/河东道",
       "s_tang_a1/河北道",
-      "s_tang_0/山南东道",
-      "s_tang_0/山南西道",
+      "s_tang_a1/山南东道",
+      "s_tang_a1/山南西道",
       "s_tang_a1/陇右道",
-      "s_tang_0/淮南道",
+      "s_tang_a1/淮南道",
       "s_tang_a2/江南东道",
-      "s_tang_0/江南西道",
-      "s_tang_0/黔中道",
-      "s_tang_0/剑南道",
-      "s_tang_0/岭南道"
+      "s_tang_a1/江南西道",
+      "s_tang_a1/黔中道",
+      "s_tang_a1/剑南道",
+      "s_tang_a1/岭南道"
     ]
   },
   "features": [
@@ -601,9 +601,9 @@
     },
     {
       "type": "Feature",
-      "id": "燕然（安北）都护府",
+      "id": "燕然都护府",
       "properties": {
-        "title": "燕然（安北）都护府",
+        "title": "燕然都护府",
         "tint": "#c6952b",
         "role": "protectorate",
         "anchor": [106.5, 45.8]
@@ -1389,9 +1389,9 @@
     },
     {
       "type": "Feature",
-      "id": "中天竺（王玄策破敌）",
+      "id": "中天竺",
       "properties": {
-        "title": "中天竺（王玄策破敌）",
+        "title": "中天竺",
         "role": "protectorate",
         "tint": "#c6952b",
         "anchor": [85.13, 25.61]

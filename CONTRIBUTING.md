@@ -30,8 +30,8 @@ We welcome contributions of all kinds, including:
 │   ├── atlas_track.js       # Anonymous button & feature click counter (deferred; batches counts to workers/stats, no cookies or personal data)
 │   ├── atlas_quiz.js        # Lazy-loaded Ancient Place Pinpoint Quiz module (deck construction, clue sanitization, SVG scoring rings & action chip)
 │   ├── map_data.js          # 18 historical periods metadata, phase rules, ancient settlements, milestones & transport corridors (CORRIDOR_DATA)
-│   ├── lore_core.js         # First-paint & search lore: imperial eras (CHINESE_ERA_SPANS, REGIONAL_ERA_TRACKS), passes, gazetteer, person profiles & guqin tracks
-│   ├── lore_detail.js       # Lazy-loaded lore detail: landmark events (PLACE_LANDMARK_EVENTS), biographical journeys, city lore (CITY_LORE) & polity profiles
+│   ├── lore_core.js         # First-paint & search lore: imperial eras (CHINESE_ERA_SPANS, REGIONAL_ERA_TRACKS), passes, core person/polity profiles & guqin tracks
+│   ├── lore_detail.js       # Lazy-loaded lore detail: place gazetteer (PLACE_GAZETTEER), landmark events (PLACE_LANDMARK_EVENTS), biographical journeys, city lore (CITY_LORE) & polity summaries
 │   ├── zh_hant.js           # Lazy-loaded Traditional Chinese (zh-Hant) runtime converter & historical polysemy dictionary
 │   ├── milestone_sources.js # Generated from data/sources/ by audit_sources.js --fix: lazy milestone source lines
 │   ├── atlas_boot.js        # Generated from data/atlas/: initial snapshots for instant first-paint rendering
@@ -42,6 +42,7 @@ We welcome contributions of all kinds, including:
 ├── skills/
 │   └── jiangshan-atlas/     # Agent Skill (SKILL.md) & zero-dependency CLI screenshot/inspection tool (scripts/jiangshan.py)
 └── scripts/
+    ├── audit_hant.js        # Zero-dependency zh-Hant table & polysemy audit (--check, --diff, --text)
     ├── audit_prefectures.js # Zero-dependency prefecture-layer overlap / outside-polity audit against data/atlas/prefecture_baseline.json (--check in CI)
     ├── audit_sources.js     # Zero-dependency reference audit for data/sources/ against data/sources/baseline.json (--check in CI)
     ├── audit_topology.js    # Zero-dependency polity border gap/overlap audit against data/atlas/topology_baseline.json (--check in CI)
@@ -49,6 +50,7 @@ We welcome contributions of all kinds, including:
     ├── check_sources.js     # Zero-dependency local spot-check of data/sources/ references against the cited pages (needs network; not in CI)
     ├── perf_budget.js       # Zero-dependency synchronous script gzip budget check against data/atlas/perf_baseline.json (--check in CI)
     ├── repair_topology.js   # Zero-dependency border repair: snaps core polity borders together and rewrites data/atlas/
+    ├── sync_readme_hant.js  # Zero-dependency README_ZH.md → README_ZH_HANT.md generator & drift check (--write / --check)
     ├── sync_version.js      # Zero-dependency per-asset SHA-256 cache-busting synchronizer for index.html
     └── validate_atlas.js    # Zero-dependency automated data integrity, topology & E2E validation suite (--fast / full)
 ```
@@ -149,3 +151,9 @@ The isolated build tool pins `pinyin-pro`; the browser loads the generated index
      3. **Two-Camp Sandtable & Cross-Dynasty Stops (`js/lore_detail.js`)**: Define `"camps"` (two contrasting faction palettes) and chronological `"stops"` in `PERSON_DETAILS` (the detail map that is merged into `PERSON_PROFILES` on load), keyed by the storyline's `PERSON_PROFILES` key. For cross-dynasty storylines, set `"dynastyKey"` on each stop and `"isMapChange": true` on territorial transitions; when a converging prong in `"prongs"` originates from an earlier stop, set `"fromStopIdx"` so it reuses that stop's numbered bead rather than spawning a duplicate origin dot.
      4. **Pinyin Index Sync**: Regenerate `js/event_pinyin.js` with `npm run build --prefix scripts/search-pinyin` (after `npm ci --prefix scripts/search-pinyin --ignore-scripts --no-audit --no-fund`), the same isolated build tool described under *Rebuilding Event Pinyin Search Keys* above.
      5. **Primary Source Reference (`data/sources/persons.json`)**: Add a verified primary-source reference for `person:<key>`.
+6. **Person Profiles & Landmark Event Scope (`PERSON_PROFILES`, `PLACE_LANDMARK_EVENTS`)**:
+   - **Atlas first, not a biographical encyclopedia**: `jiangshan-map` is a historical-geographic atlas, so person chronicles exist to connect major geographic events already grounded on the map rather than to catalog every notable literary or cultural figure. With the core roster now around 200 profiles, new person additions are selective.
+   - **No event padding for person chronicles**: New person profiles should draw primarily from existing `milestones` and `PLACE_LANDMARK_EVENTS`. Any newly added `PLACE_LANDMARK_EVENTS` entry must stand on its own as a meaningful historical-geographic landmark for that place (territorial shifts, major battles, hydraulics/fortifications, institutional reforms, or transport/frontier milestones)—do not insert routine personal career postings, local literary gatherings, or single-work composition notes just to reach a minimum stop count.
+   - **Geographic reach & non-duplication**: Prefer figures with broad multi-region movement or geopolitical footprint across the national map (generally spanning 3+ distinct provincial/circuit-level regions). Figures whose lives stayed largely within a single city or adjacent localities carry limited map-scale narrative value. Likewise, avoid roster-completion series that expand disciples, schoolmates, or peer literary circles around an already-featured anchor figure.
+   - **Selective exceptions & open discussion**: These are editorial guidelines rather than a hard freeze—maintainers may relax them selectively for figures that fill a genuine regional, frontier, or thematic gap. Please open a short Issue to discuss a proposed person profile before putting time into full sourcing and tests.
+   - **Better outlets for themed routes & high-impact contributions**: Themed literary or local itineraries can be shared directly via multi-stop `?place=<stop1>,<stop2>,...` deep links without expanding the core bundle. Contributions with the highest impact on the atlas right now are primary-source citations in `data/sources/` (shrinking `data/sources/baseline.json`), historical border/prefecture topology fixes in `data/atlas/`, and coordinate/date/translation corrections for existing records.

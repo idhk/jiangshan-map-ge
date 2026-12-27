@@ -10,7 +10,7 @@ const context = vm.createContext({window: {addEventListener() {}}, clearTimeout,
 context.location = {search: '', origin: 'https://deanchen.me', pathname: '/jiangshan-map/'};
 context.window.location = context.location;
 for (const name of ['china_geo_data.js', 'atlas_snapshots.js', 'map_data.js', 'lore_core.js', 'lore_detail.js',
-  'i18n_dict.js', 'zh_hant.js', 'event_pinyin.js', 'app.js', 'atlas_trace.js', 'atlas_search.js', 'atlas_api.js']) {
+  'i18n_dict.js', 'zh_hant.js', 'event_pinyin.js', 'app.js', 'atlas_person.js', 'atlas_genealogy.js', 'atlas_search.js', 'atlas_api.js']) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', name), 'utf8'), context, {filename: name});
 }
 const w = context.window, generated = w.ATLAS_EVENT_PINYIN;
@@ -336,7 +336,7 @@ test('historical names and locations match the atlas romanizations in context', 
     ['zhao gai she zhou', 1121, '诏改歙州'],
     ['zhi yue xi jun', -111, '越嶲郡'],
     ['xiao he cao shen fan kuai', -209, '萧何曹参樊哙'],
-    ['zhan sha chu da jiang long ju', -204, '楚大将龙且'],
+    ['zhan sha chu da jiang long ju', -203, '楚大将龙且'],
     ['du fu cen shen xue ju', 752, '杜甫、岑参、薛据'],
     ['fei sui yue wang yang tong', 619, '隋越王杨侗'],
     ['tai wan chi kan shuai ken min', 1652, '台湾赤嵌'],
@@ -457,4 +457,48 @@ test('pinyin keys stay in event entries and the existing index is reused across 
   assert.equal(ctrl._ensureSearchIndex(), index);
   controller();
   assert.equal(JSON.stringify(generated), sourceBefore, 'landmark merging must not mutate generated source rows');
+});
+
+test('the 299 BCE Wu Pass landmark remains searchable and keeps both dates in Qu Yuan’s route', () => {
+  const ctrl = controller();
+  const profile = w.ATLAS_LORE_DATA.PERSON_PROFILES.find(p => p.key === 'quyuan');
+  assert(profile, 'Qu Yuan profile exists');
+  const stops = ctrl._collectPersonEvents(profile).filter(e => e.year === -299 && e.siteZh === '武关');
+  assert.equal(stops.length, 1);
+  const [stop] = stops;
+  assert.deepEqual(Array.from(stop.coord), [109.94, 33.79]);
+  assert.match(stop.textZh, /武关被扣，前296年卒于秦/);
+  assert.match(stop.textZh, /《史记》载屈原劝阻/);
+  assert.match(stop.textEn, /Qin seized him at Wu Pass\. He died in Qin in 296 BCE/);
+  assert.match(stop.textEn, /Shiji: Qu Yuan warned King Huai/);
+  for (const query of ['武关', 'wuguan', 'Wu Pass']) {
+    const hit = ctrl._queryQuickSearch(query).find(h => h.kind === 'event' && h.rawYear === -299);
+    assert(hit, query);
+    assert.deepEqual(Array.from(hit.coord), Array.from(stop.coord), query);
+  }
+});
+
+
+test('the 385 CE Mount Wujiang landmark distinguishes capture from Fu Jian’s death', () => {
+  const ctrl = controller();
+  const profile = w.ATLAS_LORE_DATA.PERSON_PROFILES.find(p => p.key === 'fujian');
+  assert(profile);
+  const stops = ctrl._collectPersonEvents(profile).filter(e => e.year === 385 && e.siteZh === '五将山（岐山）');
+  assert.equal(stops.length, 1);
+  const [stop] = stops;
+  assert.deepEqual(Array.from(stop.coord), [107.72, 34.48]);
+  const landmark = w.HistoricalAtlasController.PLACE_LANDMARK_EVENTS.find(lm => lm.id === 'dongjin:385');
+  assert(landmark);
+  assert.equal(landmark.zh, '前秦苻坚于五将山为后秦将吴忠擒，后为姚苌杀于新平佛寺；394年前秦亡');
+  assert.equal(landmark.en, "Fu Jian seized at Wujiang by Yao Chang's general Wu Zhong, then slain at Xinping temple; Former Qin ends 394");
+  // Person route retains both relevant clauses, not the later historical context.
+  assert.equal(stop.textZh, '前秦苻坚于五将山为后秦将吴忠擒，后为姚苌杀于新平佛寺');
+  assert.equal(stop.textEn, "Fu Jian seized at Wujiang by Yao Chang's general Wu Zhong, then slain at Xinping temple");
+  assert.match(profile.descZh, /385年于五将山为后秦将吴忠所擒，后被姚苌杀于新平佛寺/);
+  assert.match(profile.descEn, /In 385, Yao Chang's general Wu Zhong captured him at Mount Wujiang and Yao Chang later had him killed at a Buddhist temple in Xinping/);
+  for (const query of ['五将山', 'wujiangshan', 'Mount Wujiang']) {
+    const hit = ctrl._queryQuickSearch(query).find(h => h.kind === 'event' && h.rawYear === 385 && h.titleZh.includes('五将山'));
+    assert(hit, query);
+    assert.deepEqual(Array.from(hit.coord), [107.72, 34.48], query);
+  }
 });
