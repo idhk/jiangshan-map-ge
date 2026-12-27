@@ -1,9 +1,17 @@
-# 格鲁吉亚历史地图
+# 格鲁吉亚历史地图插件（IDHK）
 
 格鲁吉亚是「江山时序」主界面中的地区。`/ge/` 跳转到 `index.html?atlas=ge`，保留年份等链接参数。两区共用 `index.html`、`css/style.css`、地图控制器、地形算法、图层和时间轴。格鲁吉亚适配器为主界面提供南高加索地形、本地政权和史事数据。
 
-从仓库根目录运行 `python3 -m http.server --bind 127.0.0.1 8000`，打开 [地图调试页](http://127.0.0.1:8000/ge/)。
-运行 `node --test scripts/tests/georgia.test.js` 检查主界面对 50 个阶段的解析和投影，以及政权引用和地点坐标。
+## 启停与验证
+
+- 本分支默认启用。首页的「更多」菜单可切换地图。只有 `?atlas=ge` 会加载格鲁吉亚控制器、地区样式、地形和数据。切换地图会重新载入页面，语言选择保留。
+- 停用时移除 `index.html` 中的 `<script type="module" src="ge/plugin.js"></script>`。恢复时将这一行放回 `js/atlas_search.js` 的脚本标签之后。停用期间旧链接会显示中国地图。保留 `ge/` 供 Docker 打包和 CI 测试使用。
+- 从仓库根目录运行 `python3 -m http.server --bind 127.0.0.1 8000`。打开 [中国地图](http://127.0.0.1:8000/) 和 [格鲁吉亚 1205 年](http://127.0.0.1:8000/ge/?year=1205)，搜索「第比利斯」，再依次输入 1918、1919、1920，确认三年显示不同阶段。切换语言、复制链接后应保留 `atlas=ge`。
+- 运行 `node --test scripts/tests/georgia.test.js` 检查 50 个阶段、地图投影、搜索隔离和分享参数。运行 `node scripts/validate_atlas.js` 验证共享地图，运行 `node scripts/sync_version.js --check` 核对静态资源版本。
+
+## 同步上游时的接入点
+
+[`plugin.js`](./plugin.js) 注册菜单和异步入口。[`region.js`](./region.js) 继承共享控制器，负责相机、地形、界面、搜索与来源说明。共享 `js/app.js` 接受可选的数据对象和 `window.ATLAS_CONTROLLER_READY`，支持虚线边界与无标签色块。首页预加载逻辑对地区链接延后加载地形。同步后请核对这些接口、Dockerfile 的 `ge/` 复制步骤以及 CI 的地区测试。不要将中国地图的生成数据复制进插件。
 
 底图采用 [Mapzen / AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) 高程和 [Natural Earth 1∶50m Land、Lakes、Rivers](https://www.naturalearthdata.com/downloads/50m-physical-vectors/) v5.1.2，沿用主图的 Mercator 投影、羊皮纸色调和地形晕渲算法。超出视野的史事仍列在里程碑中。
 
@@ -13,7 +21,7 @@
 | [`ge_polities.js`](./ge_polities.js) | `window.GE_POLITIES`：93 个政权色块（中文 / 格鲁吉亚语 / 英文）；`window.GE_ATLAS_CONFIG`：视野与语言 |
 | [`borders-data.js`](./borders-data.js) | 50 个阶段的疆域色块。参考年份和裁剪规则在 [生成脚本](../scripts/build_ge_borders.py) 中 |
 | [`atlas-data.js`](./atlas-data.js) | 将格鲁吉亚数据转换为江山时序控制器使用的快照、时间轴、图例和水系 |
-| [`terrain_relief.webp`](./terrain_relief.webp) | 南高加索地形晕渲。使用 [共享地形脚本](../scripts/build_terrain_tiles.py) 的 `--georgia LAND LAKES --dem DIR` 生成，其中 `DIR/8/{x}_{y}.png` 为 Terrarium z8 高程（x 154–165、y 91–100） |
+| [`terrain_relief.webp`](./terrain_relief.webp) | 南高加索地形晕渲。安装 NumPy、Pillow 后运行 [地区脚本](../scripts/build_ge_terrain.py) `python3 scripts/build_ge_terrain.py --dem DIR LAND LAKES`。LAND、LAKES 为 Natural Earth 陆地与湖泊 GeoJSON，`DIR/8/{x}_{y}.png` 为 Terrarium z8 高程（x 154–165、y 91–100） |
 
 ## 1. 已确定的设定
 

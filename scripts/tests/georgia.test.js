@@ -9,6 +9,29 @@ require('../../ge/ge_polities');
 require('../../ge/borders-data');
 require('../../ge/atlas-data');
 require('../../js/app');
+require('../../js/atlas_search');
+
+test('regional controller isolates search, locale and share links from the China atlas', async () => {
+  const { createController } = await import('../../ge/region.js');
+  const { GE_ATLAS_REGION: region, HistoricalAtlasController: Base } = window;
+  const Georgia = createController(Base, region);
+  const atlas = Object.assign(Object.create(Georgia.prototype), {
+    dynasties: region.dynasties, snapshots: region.snapshots, year: 1205,
+    projector: new window.MercatorProjector(1000, 700, region.bounds),
+    locale: 'zh', minYear: -600, maxYear: region.initialYear,
+    _fullSnapshotsLoaded: true, _loreDetailLoaded: true,
+  });
+  atlas._setEnglishLocale({ dict: {}, strings: {} });
+  assert.equal(atlas._hasEnDict(), false, 'the shared English UI still needs loading');
+  assert.equal(atlas.enLocale.dict['第比利斯'], 'Tbilisi');
+  assert.ok(atlas._queryQuickSearch('Tbilisi').some((item) => item.kind === 'city'));
+  for (const query of ['长安', 'Silk Road', 'quiz']) assert.deepEqual(atlas._queryQuickSearch(query), []);
+  const params = atlas._urlStateParams();
+  assert.equal(params.get('atlas'), 'ge');
+  assert.equal(params.get('year'), '1205');
+  assert.equal(Object.getPrototypeOf(Georgia), Base);
+  assert.equal(Object.create(Base.prototype)._urlStateParams().has('atlas'), false);
+});
 
 test('every supported year resolves to a phase with known polities', () => {
   const { GE_DYNASTY_DATA: eras, GE_POLITIES: polities, GE_ATLAS_CONFIG: config } = window;

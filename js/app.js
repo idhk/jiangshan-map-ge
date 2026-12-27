@@ -351,18 +351,18 @@
   };
 
   class HistoricalAtlasController {
-    constructor() {
-      this.dynasties = window.DYNASTY_DATA || [];
-      this.provinces = window.PROVINCE_OUTLINES || [];
-      this.corridors = window.CORRIDOR_DATA || [];
-      this.snapshots = window.ATLAS_SNAPSHOTS || {};
+    constructor(data = window) {
+      this.dynasties = data.DYNASTY_DATA || [];
+      this.provinces = data.PROVINCE_OUTLINES || [];
+      this.corridors = data.CORRIDOR_DATA || [];
+      this.snapshots = data.ATLAS_SNAPSHOTS || {};
       this._fullSnapshotsLoaded = Boolean(
-        window.ATLAS_FULL_SNAPSHOTS_LOADED || (this.snapshots && this.snapshots.s_prc)
+        data.ATLAS_FULL_SNAPSHOTS_LOADED || (this.snapshots && this.snapshots.s_prc)
       );
       this._fullSnapshotsPromise = null;
       this._enLocalePromise = null;
       this._loreDetailLoaded = Boolean(
-        window.ATLAS_LORE_DETAIL_LOADED ||
+        data.ATLAS_LORE_DETAIL_LOADED ||
           (window.ATLAS_LORE_DATA &&
             Array.isArray(window.ATLAS_LORE_DATA.PLACE_LANDMARK_EVENTS) &&
             window.ATLAS_LORE_DATA.PLACE_LANDMARK_EVENTS.length > 0)
@@ -378,7 +378,7 @@
         dict: {},
       });
 
-      this.projector = new MercatorProjector(1000, 700, {
+      this.projector = new MercatorProjector(1000, 700, data.ATLAS_BOUNDS || {
         west: 66,
         east: 142,
         south: 14,
@@ -398,7 +398,7 @@
         this._parseLangParam(new URLSearchParams(location.search).get('lang')) ||
         this._readStoredLocale() ||
         this.defaultLocale;
-      this.year = this.dynasties[0].focusYear;
+      this.year = data.ATLAS_INITIAL_YEAR ?? this.dynasties[0].focusYear;
       this.dynastyIdx = 0;
       this.activeSnapKey = null;
       this.activeSettlementMask = null;
@@ -414,7 +414,7 @@
       this.musicTrackIdx = 0;
       this.musicAudio = null;
       this.terrainMode = true;
-      this.hydroData = window.HYDRO_DATA || { rivers: [], lakes: [] };
+      this.hydroData = data.HYDRO_DATA || { rivers: [], lakes: [] };
       this.activeTrace = null;
       this.activePerson = null;
       this.activePersonEventIdx = -1;
@@ -481,7 +481,7 @@
           qBoot && (qBoot.has('place') || (qBoot.has('lng') && qBoot.has('lat')))
         );
         if (!hasLocateBoot) {
-          this.jumpToYear(linkedYear !== null ? linkedYear : this.dynasties[0].focusYear);
+          this.jumpToYear(linkedYear ?? this.year);
           this._holdDeferredLoads();
         } else if (linkedYear !== null) {
           this.year = Math.max(this.minYear, Math.min(this.maxYear, Math.round(linkedYear)));
@@ -3702,7 +3702,9 @@
           ownPaths.push(attrs.d);
         }
         const path = this._svgNode('path', attrs, polGroup);
-        path.dataset.polityTitle = pol.title;
+        if (pol.approximate) path.setAttribute('stroke-dasharray', '4 3');
+        if (pol.label === false) path.setAttribute('pointer-events', 'none');
+        else path.dataset.polityTitle = pol.title;
         path.dataset.polityRole = pol.role;
 
         if (pol.anchor) {
@@ -6455,7 +6457,7 @@
       }
       const grid = document.createElement('div');
       grid.className = 'key-grid key-polities-grid';
-      const core = (snap.polities || []).filter((p) => p.role !== 'neighbor');
+      const core = (snap.polities || []).filter((p) => p.role !== 'neighbor' && p.label !== false);
       const hasNeighbors = (snap.polities || []).some((p) => p.role === 'neighbor');
       const eraFocusTitle = this.activePolity ? null : this._eraFocusTitle();
       const curDynForKey = this.dynasties[this.dynastyIdx];
@@ -13581,9 +13583,14 @@
   if (Array.isArray(window.__ATLAS_MIXINS)) {
     for (const install of window.__ATLAS_MIXINS.splice(0)) install(HistoricalAtlasController);
   }
-  const bootAtlasApp = () => {
+  const bootAtlasApp = async () => {
     if (window.atlasApp) return;
-    const app = new HistoricalAtlasController();
+    // A region module may supply a controller subclass once its own data is ready.
+    const Controller = window.ATLAS_CONTROLLER_READY
+      ? await window.ATLAS_CONTROLLER_READY
+      : HistoricalAtlasController;
+    if (!Controller || window.atlasApp) return;
+    const app = new Controller();
     window.atlasApp = app;
     const callApi = (method, ...args) => {
       if (app._isApiLoaded()) return app[method](...args);
